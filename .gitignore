@@ -1,0 +1,12 @@
+# Android / Gradle
+YueMei/.gradle/
+YueMei/build/
+YueMei/app/build/
+YueMei/local.properties
+*.iml
+.idea/
+
+# 本地调研资料与构建工具（不随仓库分发）
+research/
+tools/
+.workbuddy-ai/

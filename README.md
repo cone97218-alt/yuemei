@@ -1,0 +1,69 @@
+# 阅美 · 阅读美化转换站（YueMei）
+
+把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
+
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.1.0，约 9.3 MB）
+- 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
+- 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
+- 样例主题：[samples/](samples/)
+
+## 安装
+
+1. 下载 [dist/yuemei-latest.apk](dist/yuemei-latest.apk) 传到手机安装（调试签名，首次需允许安装未知应用）。
+2. 打开 App →「导入」→「一键导入内置测试样例」或选择自己的主题文件。
+3. 点开任意主题 →「转换为 MD3」→ 把生成的 `*_MD3主题包.zip` 导入 MD3 版阅读。
+
+## 检查更新 / 拉取最新版本
+
+App 主题库右上角有一个刷新按钮：
+
+- 启动时会静默检查一次，有新版本时按钮右上角出现红点；
+- 点按钮 → 弹窗显示最新版本号和更新说明 →「下载更新」→ 下载完成点「安装更新」调起系统安装器；
+- 检查地址（依次尝试，国内网络优先 jsDelivr 镜像）：
+  - `https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/update.json`
+  - `https://raw.githubusercontent.com/cone97218-alt/yuemei/main/update.json`
+
+### 以后怎么发新版本
+
+1. 改 `YueMei/app/build.gradle.kts` 里的 `versionCode`（+1）和 `versionName`；
+2. 构建并把新 APK 覆盖到 `dist/yuemei-latest.apk`（同时留一份带版本号的文件）；
+3. 更新根目录 `update.json` 的 `versionCode`、`versionName`、`notes`；
+4. `git add -A && git commit -m "release vX.Y.Z" && git push`。
+
+手机端打开 App 点刷新按钮即可看到新版本并更新。
+
+## 仓库结构
+
+```
+.
+├─ YueMei/                 Android 工程（Kotlin + Jetpack Compose Material 3）
+│  ├─ app/src/main/java/com/yuemei/themebridge/
+│  │  ├─ format/           各软件主题解析/导出（Md3Codec、ArcCodec、ReedenCodec、ReadingoExtractor、ThemeEncoder…）
+│  │  ├─ store/            主题库（index.json + 每主题资源目录）
+│  │  ├─ net/              链接识别、直链下载、更新检查
+│  │  └─ ui/               主题库 / 详情预览 / 转换 / 导入收件箱 / 更新弹窗
+│  ├─ app/src/test/        12 个 JVM 单元测试（转换链路 + 真实结构 Reeden 包字段核对）
+│  ├─ samples/             4 个样例主题
+│  └─ README.md            详细文档（含 Reeden ↔ MD3 字段对应表）
+├─ samples/                同上样例（根目录一份方便下载）
+├─ dist/                   yuemei-latest.apk 与带版本号的 APK
+└─ update.json             在线更新清单
+```
+
+## 当前版本要点（v1.1.0）
+
+- Reeden → MD3 深度映射：
+  - 应用界面：`primaryColor→themeColor`、`accentColor→secondaryThemeColor`、`backgroundColor→themeBackgroundColor`、`foregroundColor→primaryTextColor`、`mutedForegroundColor→secondaryTextColor`、`cardColor→labelContainerColor`（保留半透明）、`mutedColor/tabBackgroundColor→底栏`、`borderColor→outline`、`shelfColor→bookshelfCardColor`、`dividerColor→分割线`、`inputBackgroundColor→bookInfoInputColor`、`cardRadius→卡片圆角`；
+  - 阅读页：解析 `reader_schema/<id>/schema.json` 得到真正的阅读背景/文字/强调色、背景图、透明度与字号/行距/段距/左右边距；
+  - 资源：`light|dark/theme_bg.img`、`light|dark/card_bg.img`、`cover_gallery/<id>/`（按 1、2、10 数字序）、`navbar_pack/<id>/`（`_normal/_selected`，SVG 跳过并提示）；
+  - `dark.enabled=false` 的主题不再误用残留色，按浅色自动派生深色；
+  - 对比度兜底：主色/次色/正文/次要文字对比度不足时自动微调。
+- Reeden 导出：写入 `enabled`、MD5 图片引用、`reader_schema`，可被 Reeden 与 ARC 的导入器识别，也能被本 App 无损回读。
+- 检查更新 + 内置测试样例（可在主题库随时删除）。
+
+## 已知限制
+
+- Readingo（阅读 Go）没有公开主题导出格式，只能截图取色近似还原，不能导出回 Readingo。
+- Reeden 的 `RED\x10` 私有加密包不解析；弹窗/动效/听书皮肤/启动图/卡片阴影等 MD3 自定义配色没有对应项，会在主题详情里列出来。
+- 百度 / 夸克 / 迅雷等网盘只做链接识别和跳转，不绕过登录与客户端限制。
+- 当前为调试签名 APK，未在真机/模拟器上跑过 UI 自动化测试；如遇闪退请把现象反馈给我。

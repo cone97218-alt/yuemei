@@ -1,0 +1,28 @@
+{
+  "appTheme": "12",
+  "themeMode": "0",
+  "isPureBlack": false,
+  "composeEngine": "material",
+  "paletteStyle": "tonalSpot",
+  "materialVersion": "material3",
+  "customMode": "tonalSpot",
+  "customContrast": "Default",
+  "enableDeepPersonalization": true,
+  "themeColor": -10006364,
+  "secondaryThemeColor": -10331279,
+  "primaryTextColor": -14869728,
+  "secondaryTextColor": -11975345,
+  "themeBackgroundColor": -67585,
+  "labelContainerColor": -1580820,
+  "themeColorNight": -3097345,
+  "secondaryThemeColorNight": -3357988,
+  "primaryTextColorNight": -1646359,
+  "secondaryTextColorNight": -3488560,
+  "themeBackgroundColorNight": -15461864,
+  "labelContainerColorNight": -11910056,
+  "bgImageLight": null,
+  "bgImageDark": null,
+  "assets": {
+    "bgImageDark": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAoUlEQVR42u3XMQqEQBAEwP7/K40uFOGCSzUwETzUbBsLNpygG12dymeZvr/5/hltPtXpt/lUp3/wBIZ901Kd/laBwW95qtNfFKj4wqY6/d8CRX+3VKc/KVC3WaQ6/aFA6VaX6vR7geqNOjzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzAAzzwGg+sZkRgpIfzl6YAAAAASUVORK5CYII="
+  }
+}

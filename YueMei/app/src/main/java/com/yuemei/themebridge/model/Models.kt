@@ -1,0 +1,133 @@
+package com.yuemei.themebridge.model
+
+import kotlinx.serialization.Serializable
+
+/** 支持的美化来源/目标软件。 */
+@Serializable
+enum class AppKind(val label: String, val short: String) {
+    MD3("开源阅读 MD3 版", "MD3"),
+    ARC("阅读 ARC / Sigma", "ARC"),
+    REEDEN("Reeden", "Reeden"),
+    READINGO("Readingo", "Readingo"),
+    UNKNOWN("未知来源", "未知");
+
+    companion object {
+        fun fromName(name: String): AppKind = entries.firstOrNull { it.name == name } ?: UNKNOWN
+    }
+}
+
+/** 应用界面的一套配色（浅色或深色）。颜色统一存为 #AARRGGBB 或 #RRGGBB 字符串。 */
+@Serializable
+data class ModeColors(
+    val primary: String? = null,
+    val secondary: String? = null,
+    val background: String? = null,
+    val surface: String? = null,
+    val onBackground: String? = null,
+    val onSurfaceVariant: String? = null,
+    val outline: String? = null,
+    val bottomBar: String? = null,
+    /** 书架底色（Reeden shelfColor / ARC shelfColor / MD3 bookshelfCardColor）。 */
+    val shelf: String? = null,
+    /** 分割线颜色（Reeden dividerColor / MD3 itemDividerColor）。 */
+    val divider: String? = null,
+    /** 输入框/搜索框底色（Reeden inputBackgroundColor / searchFieldBackgroundColor）。 */
+    val inputBackground: String? = null,
+) {
+    fun isEmpty(): Boolean = listOf(
+        primary, secondary, background, surface, onBackground, onSurfaceVariant, outline, bottomBar,
+        shelf, divider, inputBackground,
+    ).all { it.isNullOrBlank() }
+}
+
+/** 阅读页（正文）单套配色。 */
+@Serializable
+data class ReaderMode(
+    val bgColor: String? = null,
+    val bgImage: String? = null,
+    val textColor: String? = null,
+    val accentColor: String? = null,
+    val bgAlpha: Int = 100,
+)
+
+/** 阅读页样式（日/夜）。 */
+@Serializable
+data class ReaderStyle(
+    val light: ReaderMode = ReaderMode(),
+    val dark: ReaderMode = ReaderMode(),
+    val fontSize: Int? = null,
+    val lineSpacing: Int? = null,
+    val paragraphSpacing: Int? = null,
+    val bold: Boolean? = null,
+    val paddingLeft: Int? = null,
+    val paddingRight: Int? = null,
+) {
+    fun isEmpty(): Boolean =
+        light == ReaderMode() && dark == ReaderMode() && fontSize == null && lineSpacing == null &&
+            paragraphSpacing == null && bold == null && paddingLeft == null && paddingRight == null
+}
+
+/** 主题携带的图片/字体资源，值为主题目录内的文件名。 */
+@Serializable
+data class ThemeAssets(
+    val bgLight: String? = null,
+    val bgDark: String? = null,
+    val panelLight: String? = null,
+    val panelDark: String? = null,
+    val bookInfoLight: String? = null,
+    val bookInfoDark: String? = null,
+    /** 键为 navigation.home / bookshelf / explore / rss / my（及 *.selected）。 */
+    val navIcons: Map<String, String> = emptyMap(),
+    val coverLight: List<String> = emptyList(),
+    val coverDark: List<String> = emptyList(),
+    val font: String? = null,
+)
+
+/** 统一主题模型：所有软件的美化先解析成它，再导出成目标软件格式。 */
+@Serializable
+data class UnifiedTheme(
+    val id: String,
+    val name: String,
+    val author: String = "",
+    val description: String = "",
+    val source: AppKind = AppKind.UNKNOWN,
+    val sourceFormat: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val light: ModeColors = ModeColors(),
+    val dark: ModeColors = ModeColors(),
+    val reader: ReaderStyle? = null,
+    val assets: ThemeAssets = ThemeAssets(),
+    val tags: List<String> = emptyList(),
+    val favorite: Boolean = false,
+    /** 导入/转换时产生的提示、降级说明或丢失项。 */
+    val notes: List<String> = emptyList(),
+    /** 卡片圆角（dp），来自 Reeden cardRadius；null 表示不覆盖 MD3 默认圆角。 */
+    val cardRadius: Float? = null,
+)
+
+/** 转换产物。 */
+data class GeneratedFile(
+    val name: String,
+    val path: String,
+    val mime: String,
+    val label: String,
+)
+
+data class ConversionOutcome(
+    val files: List<GeneratedFile>,
+    val notes: List<String>,
+)
+
+/** 链接收件箱里的一条记录。 */
+data class InboxLink(
+    val raw: String,
+    val url: String,
+    val kind: LinkKind,
+    val title: String,
+    val hint: String,
+)
+
+enum class LinkKind {
+    DIRECT_FILE, LEGADO_SCHEME, BAIDU, QUARK, XUNLEI, ALIYUN, PAN123, LANZOU, OTHER
+}
