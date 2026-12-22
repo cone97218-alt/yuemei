@@ -72,7 +72,11 @@ object ReedenCodec {
         val accent = color(c, "accentColor")
         val fg = color(c, "foregroundColor")
         val mutedFg = color(c, "mutedForegroundColor")
-        val card = color(c, "cardColor") ?: color(c, "mutedColor")
+        val rawCard = color(c, "cardColor") ?: color(c, "mutedColor")
+        // 卡片几乎全透明时（alpha < 24）直接合成成不透明底色，避免 MD3 里卡片/输入框「消失」
+        val card = rawCard?.let {
+            if (ColorUtils.alphaOf(it) < 24) ColorUtils.mix(bg ?: backdrop, fg ?: ColorUtils.readableOn(bg ?: backdrop), 0.06f) else it
+        }
         val bar = color(c, "tabBackgroundColor") ?: color(c, "mutedColor") ?: color(c, "cardColor")
         val shelf = opaqueBg(color(c, "shelfColor"))
         val input = opaqueBg(color(c, "inputBackgroundColor") ?: color(c, "searchFieldBackgroundColor"))
