@@ -26,8 +26,8 @@ App 主题库右上角有一个刷新按钮：
 ### 以后怎么发新版本
 
 1. 改 `YueMei/app/build.gradle.kts` 里的 `versionCode`（+1）和 `versionName`；
-2. 构建并把新 APK 覆盖到 `dist/yuemei-latest.apk`（同时留一份带版本号的文件）；
-3. 更新根目录 `update.json` 的 `versionCode`、`versionName`、`notes`；
+2. 构建并把新 APK 放到 `dist/yuemei-<versionName>.apk`（纯 ASCII 文件名），同时覆盖 `dist/yuemei-latest.apk` 方便手动下载；
+3. 更新根目录 `update.json` 的 `versionCode`、`versionName`、`notes`，并把 `apkUrl` / `apkUrls` 指向新的 `dist/yuemei-<versionName>.apk`（每次换新文件名，避免 CDN 缓存到旧 APK）；
 4. `git add -A && git commit -m "release vX.Y.Z" && git push`。
 
 手机端打开 App 点刷新按钮即可看到新版本并更新。
