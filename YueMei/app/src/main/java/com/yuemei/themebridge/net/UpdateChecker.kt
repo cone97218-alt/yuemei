@@ -18,33 +18,42 @@ object UpdateChecker {
         val pageUrl: String?,
     )
 
+    /**
+     * 依次请求所有清单地址，取 versionCode 最大的那一份。
+     * 这样即使 jsDelivr 缓存了旧版 update.json，也不会挡住 raw.githubusercontent 上的新版本。
+     */
     fun fetch(manifestUrls: List<String>): Info {
         var lastError: Exception? = null
+        var best: Info? = null
         for (url in manifestUrls) {
             try {
-                val text = httpGet(url)
-                val o = JSONObject(text)
-                val code = o.intOrNull("versionCode") ?: throw IllegalStateException("update.json 缺少 versionCode")
-                val urls = ArrayList<String>()
-                o.str("apkUrl")?.takeIf { it.startsWith("http") }?.let { urls.add(it) }
-                o.arr("apkUrls")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        arr.optString(i).takeIf { it.startsWith("http") }?.let { urls.add(it) }
-                    }
-                }
-                if (urls.isEmpty()) throw IllegalStateException("update.json 里没有可用的 apk 地址")
-                return Info(
-                    versionCode = code,
-                    versionName = o.str("versionName") ?: "",
-                    notes = o.str("notes") ?: "",
-                    apkUrls = urls.distinct(),
-                    pageUrl = o.str("pageUrl"),
-                )
+                val info = parse(httpGet(url))
+                if (best == null || info.versionCode > best.versionCode) best = info
             } catch (e: Exception) {
                 lastError = e
             }
         }
-        throw lastError ?: IllegalStateException("无法获取更新信息")
+        return best ?: throw lastError ?: IllegalStateException("无法获取更新信息")
+    }
+
+    private fun parse(text: String): Info {
+        val o = JSONObject(text)
+        val code = o.intOrNull("versionCode") ?: throw IllegalStateException("update.json 缺少 versionCode")
+        val urls = ArrayList<String>()
+        o.str("apkUrl")?.takeIf { it.startsWith("http") }?.let { urls.add(it) }
+        o.arr("apkUrls")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.startsWith("http") }?.let { urls.add(it) }
+            }
+        }
+        if (urls.isEmpty()) throw IllegalStateException("update.json 里没有可用的 apk 地址")
+        return Info(
+            versionCode = code,
+            versionName = o.str("versionName") ?: "",
+            notes = o.str("notes") ?: "",
+            apkUrls = urls.distinct(),
+            pageUrl = o.str("pageUrl"),
+        )
     }
 
     private fun httpGet(rawUrl: String): String {
