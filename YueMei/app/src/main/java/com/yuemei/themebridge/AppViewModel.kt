@@ -48,6 +48,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     companion object {
         const val REPO = "cone97218-alt/yuemei"
         val UPDATE_MANIFEST_URLS = listOf(
+            // GitHub Contents API（不走 CDN 缓存，能立刻拿到最新清单；未登录限 60 次/小时，对检查更新足够）
+            "https://api.github.com/repos/$REPO/contents/update.json",
             "https://cdn.jsdelivr.net/gh/$REPO@main/update.json",
             "https://raw.githubusercontent.com/$REPO/main/update.json",
         )

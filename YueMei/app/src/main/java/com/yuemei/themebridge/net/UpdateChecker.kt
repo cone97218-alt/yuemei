@@ -66,6 +66,10 @@ object UpdateChecker {
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "YueMei-Updater")
                 setRequestProperty("Cache-Control", "no-cache")
+                // GitHub Contents API 支持 raw 媒体类型，直接返回文件原文；它不走 CDN 缓存，可拿到最新清单
+                if (current.host == "api.github.com") {
+                    setRequestProperty("Accept", "application/vnd.github.raw")
+                }
             }
             val code = conn.responseCode
             if (code in 300..399) {

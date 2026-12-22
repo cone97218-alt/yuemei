@@ -2,7 +2,7 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.1.2，约 9.3 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.1.3，约 9.3 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - 样例主题：[samples/](samples/)
@@ -19,9 +19,11 @@ App 主题库右上角有一个刷新按钮：
 
 - 启动时会静默检查一次，有新版本时按钮右上角出现红点；
 - 点按钮 → 弹窗显示最新版本号和更新说明 →「下载更新」→ 下载完成点「安装更新」调起系统安装器；
-- 检查地址（依次尝试，国内网络优先 jsDelivr 镜像）：
+- 检查地址（三个来源都请求，取 `versionCode` 最高的一份；GitHub API 不走 CDN 缓存，发版后立刻生效）：
+  - `https://api.github.com/repos/cone97218-alt/yuemei/contents/update.json`
   - `https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/update.json`
   - `https://raw.githubusercontent.com/cone97218-alt/yuemei/main/update.json`
+- 下载 APK 时使用带版本号的文件地址（`dist/yuemei-<版本>.apk`），不会拿到 CDN 缓存的旧包。
 
 ### 以后怎么发新版本
 
@@ -50,7 +52,7 @@ App 主题库右上角有一个刷新按钮：
 └─ update.json             在线更新清单
 ```
 
-## 当前版本要点（v1.1.2）
+## 当前版本要点（v1.1.3）
 
 - Reeden → MD3 深度映射：
   - 应用界面：`primaryColor→themeColor`、`accentColor→secondaryThemeColor`、`backgroundColor→themeBackgroundColor`、`foregroundColor→primaryTextColor`、`mutedForegroundColor→secondaryTextColor`、`cardColor→labelContainerColor`（保留半透明）、`mutedColor/tabBackgroundColor→底栏`、`borderColor→outline`、`shelfColor→bookshelfCardColor`、`dividerColor→分割线`、`inputBackgroundColor→bookInfoInputColor`、`cardRadius→卡片圆角`；
@@ -62,6 +64,7 @@ App 主题库右上角有一个刷新按钮：
 - 检查更新 + 内置测试样例（可在主题库随时删除）。
 - v1.1.1：修复 Reeden 卡片几乎全透明（alpha < 24）时 MD3 卡片/输入框消失的问题。
 - v1.1.2：更新检查同时查询两个镜像并取版本号更高的一份，避免 jsDelivr 缓存旧清单。
+- v1.1.3：新增 GitHub Contents API 清单源（不走 CDN 缓存），发版后 App 立刻能检查到。
 
 ## 已知限制
 
