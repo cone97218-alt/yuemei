@@ -30,6 +30,7 @@ import org.json.JSONObject
 import com.yuemei.themebridge.net.Downloader
 import com.yuemei.themebridge.net.drive.BaiduClient
 import com.yuemei.themebridge.net.drive.CookieVault
+import com.yuemei.themebridge.net.drive.DriveClient
 import com.yuemei.themebridge.net.drive.DriveDedupe
 import com.yuemei.themebridge.net.drive.DriveHttp
 import com.yuemei.themebridge.net.drive.DriveManager
@@ -43,8 +44,14 @@ import com.yuemei.themebridge.net.Md3Handoff
 import com.yuemei.themebridge.net.UpdateChecker
 import com.yuemei.themebridge.store.ThemeRepository
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -361,6 +368,52 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         return if (kind == LinkKind.BAIDU) (node.extra["path"] ?: node.id) else node.id
     }
 
+    /**
+     * 并行展开文件夹树：最多 5 个并发请求，命中 folderCache 的目录不再重复拉取，
+     * 结果顺带写回 folderCache，之后在浏览器里进目录可以秒开。
+     */
+    private suspend fun expandDriveFolderTree(
+        client: DriveClient,
+        session: ShareContext,
+        kind: LinkKind,
+        rootDirs: List<DriveNode>,
+        files: MutableList<DriveNode>,
+        failures: MutableList<String>,
+        isCancelled: () -> Boolean,
+        onProgress: (expanded: Int, dirName: String, foundFiles: Int) -> Unit,
+    ) {
+        val sem = Semaphore(5)
+        val expanded = AtomicInteger(0)
+        val cachePrefix = session.link.url + "|"
+        suspend fun CoroutineScope.walk(dir: DriveNode, depth: Int) {
+            if (isCancelled() || depth >= 6 || files.size >= 600) return
+            val key = folderKeyOf(kind, dir)
+            val cacheKey = cachePrefix + key
+            val children: List<DriveNode> = try {
+                val cached = folderCache[cacheKey]
+                if (cached != null) cached else {
+                    sem.withPermit { withContext(Dispatchers.IO) { client.list(session, key) } }
+                        .also { folderCache[cacheKey] = it }
+                }
+            } catch (e: Exception) {
+                failures.add("${dir.name}：${e.message ?: "展开失败"}")
+                return
+            }
+            val n = expanded.incrementAndGet()
+            onProgress(n, dir.name, files.size)
+            for (c in children) {
+                if (c.isDir) {
+                    if (depth + 1 < 6) launch { walk(c, depth + 1) }
+                } else {
+                    files.add(c)
+                }
+            }
+        }
+        coroutineScope {
+            for (d in rootDirs) launch { walk(d, 0) }
+        }
+    }
+
     fun openDriveBrowser(link: InboxLink, password: String? = null) {
         val pwd = password ?: link.password ?: ""
         val client = DriveManager.clientFor(app, link.kind)
@@ -641,31 +694,28 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val okNames = ArrayList<String>()
-            val failed = ArrayList<String>()
+            val failed: MutableList<String> = Collections.synchronizedList(ArrayList())
             var loginNeeded: String? = null
             val destDir = File(repo.inboxDir, "netdisk")
             try {
-                // 1) 递归展开选中的文件夹
-                val files = ArrayList<DriveNode>()
-                val queue = ArrayDeque<Pair<DriveNode, Int>>()
-                selected.filter { it.isDir }.forEach { queue.add(it to 0) }
+                // 1) 并行递归展开选中的文件夹（最多 5 个并发 + 目录缓存，避免逐个慢悠悠拉取）
+                val files: MutableList<DriveNode> = Collections.synchronizedList(ArrayList())
                 selected.filter { !it.isDir }.forEach { files.add(it) }
-                var expanded = 0
-                while (queue.isNotEmpty() && !batchCancelled && files.size < 600) {
-                    val (dir, depth) = queue.removeFirst()
-                    if (depth >= 6) continue
-                    expanded++
+                val dirs = selected.filter { it.isDir }
+                if (dirs.isNotEmpty()) {
                     _state.update { st ->
-                        st.copy(driveBrowser = st.driveBrowser?.copy(statusNote = "正在展开文件夹（已找到 ${files.size} 个文件）：${dir.name}"))
+                        st.copy(driveBrowser = st.driveBrowser?.copy(statusNote = "正在展开文件夹（0 个目录）：${dirs.first().name}"))
                     }
-                    try {
-                        val children = withContext(Dispatchers.IO) { client.list(session, folderKeyOf(kind, dir)) }
-                        for (c in children) {
-                            if (c.isDir) queue.add(c to depth + 1) else files.add(c)
-                        }
-                    } catch (e: Exception) {
-                        failed.add("${dir.name}：${e.message ?: "展开失败"}")
-                    }
+                    expandDriveFolderTree(
+                        client = client, session = session, kind = kind, rootDirs = dirs,
+                        files = files, failures = failed,
+                        isCancelled = { batchCancelled },
+                        onProgress = { expanded, dirName, found ->
+                            _state.update { st ->
+                                st.copy(driveBrowser = st.driveBrowser?.copy(statusNote = "正在展开文件夹（已展开 $expanded 个目录，找到 $found 个文件）：$dirName"))
+                            }
+                        },
+                    )
                 }
                 if (files.isEmpty()) {
                     throw IllegalStateException("没有找到可下载的文件")
@@ -704,19 +754,20 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(batchDone = doneCount, downloadProgress = 0f)) }
                 }
 
-                var startedCount = 0
+                val startedCount = AtomicInteger(0)
                 val onStart: (DriveNode) -> Unit = { node ->
-                    startedCount++
+                    val idx = startedCount.incrementAndGet()
                     _state.update { st ->
-                        st.copy(driveBrowser = st.driveBrowser?.copy(batchCurrent = node.name, statusNote = "正在下载 $startedCount/${targets.size}：${node.name}"))
+                        st.copy(driveBrowser = st.driveBrowser?.copy(batchCurrent = node.name, statusNote = "正在下载 $idx/${targets.size}：${node.name}"))
                     }
                 }
                 val onProgress: (DriveNode, Long, Long) -> Unit = { node, done, total ->
                     val pct = if (total > 0) done.toFloat() / total else 0f
+                    val idx = startedCount.get().coerceAtLeast(1)
                     _state.update { st ->
                         st.copy(driveBrowser = st.driveBrowser?.copy(
                             downloadProgress = pct,
-                            statusNote = "正在下载 $startedCount/${targets.size}：${node.name}（${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}）",
+                            statusNote = "正在下载 $idx/${targets.size}：${node.name}（${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}）",
                         ))
                     }
                 }

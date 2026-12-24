@@ -69,7 +69,6 @@ import com.yuemei.themebridge.model.ReaderMode
 import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.store.ThemeStore
 import java.io.File
-import java.io.FileInputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -147,19 +146,54 @@ private fun decodeBitmapFile(file: File, sampleSize: Int): Bitmap? {
         BitmapFactory.decodeFile(file.absolutePath, opts)
     }.getOrNull()
     if (bitmap != null) return bitmap
-    return runCatching {
-        val svg = FileInputStream(file).use { SVG.getFromInputStream(it) }
-        val w = if (svg.documentWidth > 0f) svg.documentWidth else 96f
-        val h = if (svg.documentHeight > 0f) svg.documentHeight else 96f
-        val scale = (96f / maxOf(w, h)).coerceAtMost(4f)
-        val bw = (w * scale).roundToInt().coerceAtLeast(1)
-        val bh = (h * scale).roundToInt().coerceAtLeast(1)
-        svg.setDocumentWidth(bw.toFloat())
-        svg.setDocumentHeight(bh.toFloat())
-        val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-        svg.renderToCanvas(Canvas(out))
-        out
-    }.getOrNull()
+    return renderSvgFile(file)
+}
+
+/**
+ * 光栅化 SVG 图标。
+ * 注意：某些主题的 SVG 用了 currentColor 或 androidsvg 不支持的写法，渲染出来是透明空白；
+ * 这种情况下必须返回 null，让底栏回退到内置图标，而不是用一张空白位图把内置图标也盖掉。
+ */
+private fun renderSvgFile(file: File): Bitmap? {
+    val raw = runCatching { file.readBytes() }.getOrNull() ?: return null
+    if (raw.isEmpty()) return null
+    val head = String(raw, 0, minOf(512, raw.size), Charsets.UTF_8)
+    if (!head.contains("<svg", true)) return null
+    val variants = ArrayList<ByteArray>()
+    variants.add(raw)
+    val text = String(raw, Charsets.UTF_8)
+    if (text.contains("currentColor")) {
+        variants.add(text.replace("currentColor", "#000000").toByteArray(Charsets.UTF_8))
+    }
+    for (bytes in variants) {
+        val bmp = runCatching { renderSvgBytes(bytes) }.getOrNull() ?: continue
+        if (hasVisiblePixels(bmp)) return bmp
+    }
+    return null
+}
+
+private fun renderSvgBytes(bytes: ByteArray): Bitmap {
+    val svg = java.io.ByteArrayInputStream(bytes).use { SVG.getFromInputStream(it) }
+    val w = if (svg.documentWidth > 0f) svg.documentWidth else 96f
+    val h = if (svg.documentHeight > 0f) svg.documentHeight else 96f
+    val scale = (96f / maxOf(w, h)).coerceAtMost(4f)
+    val bw = (w * scale).roundToInt().coerceAtLeast(1)
+    val bh = (h * scale).roundToInt().coerceAtLeast(1)
+    svg.setDocumentWidth(bw.toFloat())
+    svg.setDocumentHeight(bh.toFloat())
+    val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+    svg.renderToCanvas(Canvas(out))
+    return out
+}
+
+private fun hasVisiblePixels(bmp: Bitmap): Boolean {
+    val w = bmp.width
+    val h = bmp.height
+    if (w <= 0 || h <= 0) return false
+    val pixels = IntArray(w * h)
+    bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+    for (p in pixels) if ((p ushr 24) > 8) return true
+    return false
 }
 
 private val SAMPLE_TITLES = listOf("山海旧事", "长夜将明", "风从谷底来", "北岛手记", "人间草木", "归途", "夜航船", "南山南", "小镇来信")

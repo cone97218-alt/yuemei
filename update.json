@@ -1,14 +1,14 @@
 {
-  "versionCode": 26,
-  "versionName": "1.16.0",
+  "versionCode": 27,
+  "versionName": "1.16.1",
   "publishedAt": "2026-12-24",
-  "notes": "【修复百度转存报「文件已存在」】创建 /阅美临时下载 时若目录已存在（errno -8 / 2 或提示已存在，或列目录能成功）直接视为就绪继续转存，不再中断；同时修复随后 fallback 报「直链未返回 sign」的问题。\n【百度列表提速】已登录时优先走 share/list（更稳更快），未登录才走微信通道；缩短列表/分享页超时。\n【文件夹秒开】网盘目录加入内存缓存：进入/返回已看过的文件夹立即显示，同时后台刷新。\n【批量下载升级】支持勾选文件夹并自动递归展开子文件夹；新增「去重」开关（默认开）：同一主题的不同版本/格式（如 Readingo、Readingo Go、Reeden、MD3、v1.2/v1.3）自动合并只下载版本更高/更大的一个，并提示合并了多少个。\n【百度批量加速】已登录时一次转存整批文件（每批 30 个）、一次 filemetas 取全部直链再逐个下载，失败自动退回单文件流程。\n【预览底栏图标修复】支持 SVG 矢量底栏图标（之前部分主题的图标是 SVG，预览无法解码所以显示默认图标，实际 MD3 能显示）；MD3 / ARC / Readingo / Reeden 解析均保留 SVG 图标并在预览中渲染。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.0.apk",
+  "notes": "【修复预览底栏图标全消失】上一版给 SVG 图标加了光栅化，但部分 SVG（含 currentColor 等写法）会渲染成透明空白位图，把原本的兜底图标也盖掉了；现在会检查渲染结果，空白或失败一律回退内置图标，并兼容 currentColor。\n【百度批量下载修复】转存改用当前登录账号的 bdstoken（gettemplatevariable 获取，失效自动刷新重试一次），修复转存失败；所有错误都会显示具体原因（errno / HTTP 状态 / 响应片段），不再只显示「转存null」。\n【百度批量下载提速】目录展开改为 5 路并发并写入目录缓存；批量转存失败自动拆半定位问题文件，登录失效/空间不足立即停止，不再空转 110 次；块内 3 个文件并发下载，去掉每个文件多余的探测请求（约 3 倍提速）；列表支持自动翻页，超过 100 个文件的目录不再漏文件。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.1.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.16.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.16.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.16.0/yuemei-1.16.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.1.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.16.1.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.16.1.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.16.1/yuemei-1.16.1.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

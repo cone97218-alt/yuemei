@@ -359,16 +359,12 @@ object DriveHttp {
         val errors = ArrayList<String>()
         for (cand in candidates) {
             try {
-                // 探测前 1KB（仅对非直链或小文件；探测失败仍尝试直接 GET，因为部分 CDN 不支持 Range）
-                val probeOk = probe(cand, cookies)
-                if (!probeOk) {
-                    errors.add("探测未通过: ${cand.url.take(60)}")
-                    continue
-                }
+                // 不再单独发一次 Range 探测请求：streamDownload 会在读取开头时校验状态码、Content-Type 与文件头，
+                // 是网页/JSON 错误页就直接抛错换下一个候选，省掉每个文件一次 RTT。
                 val file = streamDownload(cand, destDir, cookies, fileNameHint, onProgress)
                 return file
             } catch (e: Exception) {
-                errors.add(e.message ?: "下载失败")
+                errors.add(e.message ?: e.javaClass.simpleName)
             }
         }
         throw IllegalStateException("所有下载通道均失败：" + errors.take(3).joinToString("；"))
@@ -440,21 +436,37 @@ object DriveHttp {
             val total = conn.contentLengthLong
             var done = 0L
             var lastReport = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(out).use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        done += n
-                        output.write(buf, 0, n)
-                        if (done - lastReport >= 128 * 1024) {
-                            lastReport = done
-                            onProgress?.invoke(done, total)
+            var checkedHead = false
+            try {
+                conn.inputStream.use { input ->
+                    FileOutputStream(out).use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            if (!checkedHead) {
+                                checkedHead = true
+                                val head = String(buf, 0, minOf(n, 64), StandardCharsets.ISO_8859_1).trimStart()
+                                if (head.startsWith("<html", true) || head.startsWith("<!doctype", true) ||
+                                    head.startsWith("{\"errno\"", true) || head.startsWith("{\"error\"", true) ||
+                                    head.startsWith("{\"error_code\"", true)
+                                ) {
+                                    throw IllegalStateException("下载返回了错误页而非文件（可能被限流或需要登录）")
+                                }
+                            }
+                            done += n
+                            output.write(buf, 0, n)
+                            if (done - lastReport >= 128 * 1024) {
+                                lastReport = done
+                                onProgress?.invoke(done, total)
+                            }
                         }
+                        onProgress?.invoke(done, total)
                     }
-                    onProgress?.invoke(done, total)
                 }
+            } catch (e: Exception) {
+                runCatching { out.delete() }
+                throw e
             }
             if (out.length() == 0L) {
                 out.delete()
