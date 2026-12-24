@@ -135,32 +135,6 @@ class ThemeRepository(private val context: Context) {
         return JsThemeEngine.inspect(context, theme.source, inputs, options)
     }
 
-    suspend fun inspectHighlights(ruleFiles: List<Pair<String, ByteArray>>, layout: Pair<String, ByteArray>?): String {
-        return JsThemeEngine.inspectHighlights(
-            context,
-            ruleFiles.map { JsThemeEngine.HighlightFile(it.first, it.second) },
-            layout?.let { JsThemeEngine.HighlightFile(it.first, it.second) },
-        )
-    }
-
-    suspend fun exportHighlights(
-        ruleFiles: List<Pair<String, ByteArray>>,
-        layout: Pair<String, ByteArray>?,
-        exportMode: String,
-        selectedKeys: List<String>,
-        groupName: String,
-        enableSelected: Boolean,
-        syncTitleAlignment: Boolean,
-    ): ConversionOutcome {
-        val opts = org.json.JSONObject().put("enableSelected", enableSelected).put("syncTitleAlignment", syncTitleAlignment)
-        return JsThemeEngine.exportHighlights(
-            context,
-            ruleFiles.map { JsThemeEngine.HighlightFile(it.first, it.second) },
-            layout?.let { JsThemeEngine.HighlightFile(it.first, it.second) },
-            exportMode, selectedKeys, groupName, opts, exportsDir,
-        )
-    }
-
     /** 高精度转换产物导出后，同时返回主题库可识别的首个主题包文件路径（用于入库）。 */
     fun previewBytes(file: File): ByteArray = file.readBytes()
 

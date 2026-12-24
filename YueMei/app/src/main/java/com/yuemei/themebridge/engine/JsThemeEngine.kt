@@ -72,7 +72,6 @@ object JsThemeEngine {
         }
     }
 
-    data class HighlightFile(val name: String, val bytes: ByteArray)
 
     fun sourceCode(kind: AppKind): String? = when (kind) {
         AppKind.REEDEN -> "RED"
@@ -140,96 +139,6 @@ object JsThemeEngine {
                 }
             } finally {
                 activeInputs.remove(jobId)
-            }
-        }
-    }
-
-    /** 解析 Reeden 高亮规则文件（可同时传 MD3 排版包作为基础排版）。返回 JSON 摘要。 */
-    suspend fun inspectHighlights(
-        context: Context,
-        ruleFiles: List<HighlightFile>,
-        layout: HighlightFile? = null,
-        timeoutMs: Long = 90_000L,
-    ): String {
-        require(ruleFiles.isNotEmpty()) { "请先选择规则文件" }
-        return globalMutex.withLock {
-            val jobId = UUID.randomUUID().toString().replace("-", "")
-            val inputs = ruleFiles.map { it.bytes } + listOfNotNull(layout?.bytes)
-            activeInputs[jobId] = inputs
-            try {
-                runJsonJob(context.applicationContext, jobId, inputs, timeoutMs) { urls ->
-                    val rules = JSONArray()
-                    for (i in ruleFiles.indices) {
-                        rules.put(JSONObject().put("name", ruleFiles[i].name).put("url", urls.optString(i)))
-                    }
-                    val layoutInfo = if (layout != null) {
-                        JSONObject().put("name", layout.name).put("url", urls.optString(ruleFiles.size))
-                    } else null
-                    "window.runInspectHighlights(${JSONObject.quote(jobId)}, $rules, ${layoutInfo ?: "null"})"
-                }
-            } finally {
-                activeInputs.remove(jobId)
-            }
-        }
-    }
-
-    /**
-     * 导出高亮规则。
-     * @param exportMode "json" MD3 规则组 JSON / "txt" 文本 / "zip" MD3 含排版包 / "archive" Archive 高亮 zip
-     */
-    suspend fun exportHighlights(
-        context: Context,
-        ruleFiles: List<HighlightFile>,
-        layout: HighlightFile?,
-        exportMode: String,
-        selectedKeys: List<String>,
-        groupName: String,
-        options: JSONObject = JSONObject(),
-        outDir: File,
-        timeoutMs: Long = 90_000L,
-    ): ConversionOutcome {
-        require(ruleFiles.isNotEmpty()) { "请先选择规则文件" }
-        require(selectedKeys.isNotEmpty()) { "请至少选择一条规则" }
-        require(groupName.isNotBlank()) { "请填写组名" }
-        return globalMutex.withLock {
-            val jobId = UUID.randomUUID().toString().replace("-", "")
-            val inspectJobId = "inspect_$jobId"
-            val inputs = ruleFiles.map { it.bytes } + listOfNotNull(layout?.bytes)
-            activeInputs[jobId] = inputs
-            val outCache = File(context.cacheDir, "js-highlight/$jobId")
-            outCache.mkdirs()
-            try {
-                val (parts, warnings) = runFileJob(
-                    context.applicationContext, jobId, inputs, Options(), outCache, timeoutMs,
-                    extraFailJobIds = setOf(inspectJobId),
-                ) { urls ->
-                    val rules = JSONArray()
-                    for (i in ruleFiles.indices) {
-                        rules.put(JSONObject().put("name", ruleFiles[i].name).put("url", urls.optString(i)))
-                    }
-                    val layoutInfo = if (layout != null) {
-                        JSONObject().put("name", layout.name).put("url", urls.optString(ruleFiles.size))
-                    } else null
-                    val keys = JSONArray()
-                    selectedKeys.forEach { keys.put(it) }
-                    val opts = JSONObject()
-                    options.keys().forEach { k -> opts.put(k, options.get(k)) }
-                    opts.put("groupName", groupName)
-                    "(async function(){ await window.runInspectHighlights(${JSONObject.quote(inspectJobId)}, $rules, ${layoutInfo ?: "null"}); " +
-                        "await window.runExportHighlights(${JSONObject.quote(jobId)}, ${JSONObject.quote(exportMode)}, $keys, $opts); })()"
-                }
-                val finalDir = File(outDir, "highlight_${System.currentTimeMillis()}")
-                finalDir.mkdirs()
-                val files = ArrayList<GeneratedFile>()
-                for (part in parts) {
-                    val dest = uniqueFile(finalDir, safeNameKeepExt(part.first))
-                    part.second.copyTo(dest, overwrite = true)
-                    files.add(GeneratedFile(dest.name, dest.absolutePath, mimeOf(dest.name), labelOf(dest.name)))
-                }
-                ConversionOutcome(files, warnings)
-            } finally {
-                activeInputs.remove(jobId)
-                runCatching { outCache.deleteRecursively() }
             }
         }
     }

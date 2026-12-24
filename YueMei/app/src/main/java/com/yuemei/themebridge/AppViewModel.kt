@@ -71,8 +71,6 @@ data class UiState(
     val webViewOverlay: WebViewOverlayState? = null,
     val passwordPrompt: PasswordPromptState? = null,
     val inspect: InspectSummary? = null,
-    val toolOutcome: ConversionOutcome? = null,
-    val highlightTool: HighlightToolState? = null,
     val redMapping: RedMappingState? = null,
     val remapResultThemeId: String? = null,
 )
@@ -85,29 +83,6 @@ data class InspectSummary(
     val previewMime: String,
     val details: List<String>,
     val warnings: List<String>,
-)
-
-data class HighlightRuleUi(
-    val key: String,
-    val name: String,
-    val pattern: String,
-    val targetScope: Int,
-    val canEnable: Boolean,
-    val inlineFallback: Boolean,
-    val hasImage: Boolean,
-    val selected: Boolean,
-)
-
-data class HighlightToolState(
-    val ruleFileNames: List<String>,
-    val layoutFileName: String?,
-    val items: List<HighlightRuleUi>,
-    val warnings: List<String>,
-    val groupName: String = "高亮规则",
-    val exportMode: String = "json",
-    val enableSelected: Boolean = true,
-    val syncTitleAlignment: Boolean = true,
-    val parsing: Boolean = false,
 )
 
 data class RedImageUi(
@@ -706,128 +681,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(themes = list, message = "已保存") }
         }
     }
-
-    // ---------------------------------------------------------------- 高亮规则
-
-    private var highlightRuleFiles: List<Pair<String, ByteArray>> = emptyList()
-    private var highlightLayout: Pair<String, ByteArray>? = null
-
-    fun parseHighlightRules(files: List<Pair<String, ByteArray>>, layout: Pair<String, ByteArray>?) {
-        if (files.isEmpty()) {
-            toast("请选择规则文件")
-            return
-        }
-        highlightRuleFiles = files
-        highlightLayout = layout
-        viewModelScope.launch {
-            _state.update {
-                val prev = it.highlightTool
-                it.copy(
-                    busy = "正在解析规则…",
-                    highlightTool = HighlightToolState(
-                        files.map { f -> f.first }, layout?.first, emptyList(), emptyList(),
-                        groupName = prev?.groupName ?: "高亮规则", exportMode = prev?.exportMode ?: "json",
-                        enableSelected = prev?.enableSelected ?: true, syncTitleAlignment = prev?.syncTitleAlignment ?: true,
-                        parsing = true,
-                    ),
-                )
-            }
-            try {
-                val json = withContext(Dispatchers.IO) { repo.inspectHighlights(files, layout) }
-                val obj = JSONObject(json)
-                val items = ArrayList<HighlightRuleUi>()
-                obj.optJSONArray("items")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        items.add(
-                            HighlightRuleUi(
-                                key = o.optString("key"),
-                                name = o.optString("name"),
-                                pattern = o.optString("pattern"),
-                                targetScope = o.optInt("targetScope", 0),
-                                canEnable = o.optBoolean("canEnable", true),
-                                inlineFallback = o.optBoolean("inlineFallback", false),
-                                hasImage = o.optBoolean("hasImage", false),
-                                selected = o.optBoolean("canEnable", true),
-                            )
-                        )
-                    }
-                }
-                val warnings = ArrayList<String>()
-                obj.optJSONArray("warnings")?.let { arr ->
-                    for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(warnings::add)
-                }
-                _state.update {
-                    it.copy(busy = null, highlightTool = it.highlightTool?.copy(items = items, warnings = warnings, parsing = false))
-                }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(busy = null, highlightTool = it.highlightTool?.copy(parsing = false), message = "解析失败：" + (e.message ?: "未知错误"))
-                }
-            }
-        }
-    }
-
-    fun updateHighlightTool(groupName: String? = null, exportMode: String? = null, enableSelected: Boolean? = null, syncTitleAlignment: Boolean? = null) {
-        _state.update { st ->
-            st.copy(highlightTool = st.highlightTool?.let { h ->
-                h.copy(
-                    groupName = groupName ?: h.groupName,
-                    exportMode = exportMode ?: h.exportMode,
-                    enableSelected = enableSelected ?: h.enableSelected,
-                    syncTitleAlignment = syncTitleAlignment ?: h.syncTitleAlignment,
-                )
-            })
-        }
-    }
-
-    fun toggleHighlightItem(key: String) {
-        _state.update { st ->
-            st.copy(highlightTool = st.highlightTool?.let { h ->
-                h.copy(items = h.items.map { if (it.key == key) it.copy(selected = !it.selected) else it })
-            })
-        }
-    }
-
-    fun selectAllHighlights(selected: Boolean) {
-        _state.update { st ->
-            st.copy(highlightTool = st.highlightTool?.let { h ->
-                h.copy(items = h.items.map { it.copy(selected = selected && it.canEnable) })
-            })
-        }
-    }
-
-    fun clearHighlightTool() {
-        highlightRuleFiles = emptyList()
-        highlightLayout = null
-        _state.update { it.copy(highlightTool = null, toolOutcome = null) }
-    }
-
-    fun exportHighlights() {
-        val h = _state.value.highlightTool ?: return
-        val keys = h.items.filter { it.selected }.map { it.key }
-        if (keys.isEmpty()) {
-            toast("请先勾选规则")
-            return
-        }
-        if (h.groupName.isBlank()) {
-            toast("请填写组名")
-            return
-        }
-        viewModelScope.launch {
-            _state.update { it.copy(busy = "正在导出…") }
-            try {
-                val outcome = withContext(Dispatchers.IO) {
-                    repo.exportHighlights(highlightRuleFiles, highlightLayout, h.exportMode, keys, h.groupName.trim(), h.enableSelected, h.syncTitleAlignment)
-                }
-                _state.update { it.copy(busy = null, toolOutcome = outcome, message = "已导出 ${outcome.files.size} 个文件") }
-            } catch (e: Exception) {
-                _state.update { it.copy(busy = null, message = "导出失败：" + (e.message ?: "未知错误")) }
-            }
-        }
-    }
-
-    fun clearToolOutcome() = _state.update { it.copy(toolOutcome = null) }
 
     // ---------------------------------------------------------------- RED10 图片映射
 

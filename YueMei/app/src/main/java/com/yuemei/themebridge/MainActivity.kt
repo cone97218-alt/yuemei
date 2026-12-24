@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,7 +56,6 @@ import com.yuemei.themebridge.ui.screens.InboxScreen
 import com.yuemei.themebridge.ui.screens.LibraryScreen
 import com.yuemei.themebridge.ui.screens.ThemeDetailScreen
 import com.yuemei.themebridge.ui.screens.ThemeEditorScreen
-import com.yuemei.themebridge.ui.screens.ToolsScreen
 import com.yuemei.themebridge.ui.theme.YueMeiTheme
 
 class MainActivity : ComponentActivity() {
@@ -121,7 +117,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(vm: AppViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var editorId by rememberSaveable { mutableStateOf<String?>(null) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
@@ -163,11 +158,6 @@ private fun AppRoot(vm: AppViewModel) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (detail == null && editorTheme == null && !importOpen) {
-                FloatingNavBar(tab = tab, onSelect = { tab = it })
-            }
-        },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (editorTheme != null) {
@@ -192,21 +182,18 @@ private fun AppRoot(vm: AppViewModel) {
             } else if (importOpen) {
                 InboxScreen(state = state, vm = vm, onBack = { importOpen = false })
             } else {
-                when (tab) {
-                    0 -> LibraryScreen(
-                        themes = state.themes,
-                        store = vm.repo.store,
-                        onOpenTheme = { detailId = it.id; vm.clearOutcome() },
-                        onToggleFavorite = { vm.toggleFavorite(it) },
-                        onGoImport = { importOpen = true },
-                        hasUpdate = state.updateInfo != null,
-                        updateChecking = state.updateChecking,
-                        onCheckUpdate = { vm.openUpdateDialog() },
-                        onDeleteThemes = { ids -> vm.deleteThemes(ids) },
-                        onFavoriteThemes = { ids, fav -> vm.setFavoriteThemes(ids, fav) },
-                    )
-                    else -> ToolsScreen(state = state, vm = vm)
-                }
+                LibraryScreen(
+                    themes = state.themes,
+                    store = vm.repo.store,
+                    onOpenTheme = { detailId = it.id; vm.clearOutcome() },
+                    onToggleFavorite = { vm.toggleFavorite(it) },
+                    onGoImport = { importOpen = true },
+                    hasUpdate = state.updateInfo != null,
+                    updateChecking = state.updateChecking,
+                    onCheckUpdate = { vm.openUpdateDialog() },
+                    onDeleteThemes = { ids -> vm.deleteThemes(ids) },
+                    onFavoriteThemes = { ids, fav -> vm.setFavoriteThemes(ids, fav) },
+                )
             }
 
             DriveBrowserHost(state = state, vm = vm)
@@ -234,62 +221,6 @@ private fun AppRoot(vm: AppViewModel) {
                             Spacer(Modifier.width(12.dp))
                             Text(state.busy ?: "", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private data class NavItem(val label: String, val icon: ImageVector)
-
-private val NAV_ITEMS = listOf(
-    NavItem("主题库", Icons.Default.Home),
-    NavItem("工具", Icons.Default.Build),
-)
-
-/** 悬浮胶囊底栏。 */
-@Composable
-private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shadowElevation = 10.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().height(62.dp).padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NAV_ITEMS.forEachIndexed { idx, item ->
-                    val sel = tab == idx
-                    val bg by animateColorAsState(
-                        if (sel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                        label = "navBg",
-                    )
-                    val fg by animateColorAsState(
-                        if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        label = "navFg",
-                    )
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(bg)
-                            .clickable { onSelect(idx) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(item.icon, contentDescription = item.label, tint = fg, modifier = Modifier.size(21.dp))
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            item.label, color = fg, fontSize = 10.sp,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1, softWrap = false,
-                        )
                     }
                 }
             }

@@ -1,14 +1,14 @@
 {
-  "versionCode": 16,
-  "versionName": "1.10.1",
+  "versionCode": 17,
+  "versionName": "1.11.0",
   "publishedAt": "2026-12-24",
-  "notes": "【修复更新下载完没反应】PackageInstaller 会话提交后，系统会回传「待用户确认」状态并附一个确认界面的 Intent，必须由 App 自己把它拉起来；之前漏了这一步导致下载完成后没有任何反应。现在收到后立即打开系统安装确认界面。\n【双重兜底】会话方式异常、或 6 秒内没有任何系统回调时，自动改用 FileProvider 方式打开安装器；弹窗提示「没弹出安装界面就点安装更新」。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.10.1.apk",
+  "notes": "删除「工具」页（高亮规则转换导出）及底部导航栏，App 只保留主题库与详情页；主题库右上角「+」进入导入页，长按卡片多选。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.11.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.10.1.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.10.1.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.10.1.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.10.1/yuemei-1.10.1.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.11.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.11.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.11.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.11.0/yuemei-1.11.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }
