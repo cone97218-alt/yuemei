@@ -1,14 +1,14 @@
 {
-  "versionCode": 14,
-  "versionName": "1.9.0",
+  "versionCode": 15,
+  "versionName": "1.10.0",
   "publishedAt": "2026-12-24",
-  "notes": "【修复应用内更新安装】下载改为先写 update.part 并校验 Content-Length 与写入字节数一致，再用系统解析校验「是阅美 APK 且版本更高」后才落到正式文件名；安装改为系统 PackageInstaller 会话（系统自己读取安装包，不依赖 content:// 授权），失败才退回 FileProvider 方式。\n【更新失败可诊断】安装结果会回传并显示具体原因（系统拦截 / 签名冲突 / 安装包损坏 / 存储不足等）；新增「另存到下载目录」，可到「下载/阅美」用文件管理器手动安装；下载界面显示的体积改由状态记录，不再重新读文件。\n【界面精简】去掉底部「导入」标签页：主题库右上角新增圆形「+」按钮，点击进入导入页（带返回）；底部导航精简为「主题库 / 工具」两个入口。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.9.0.apk",
+  "notes": "【转换简化】删除普通转换，只保留 Orange 同源转换引擎：主题详情只显示「转换」与目标软件按钮（自动隐藏与来源相同的格式），ARC 模式/配色/进度条/保留高亮/导出字体/密码收进「选项」，支持转换前「检查」。\n【预览重做】书架与阅读预览按 360dp 手机等比缩放绘制：书架含状态栏、顶栏、三列书封（优先用主题封面图）与底栏图标（优先用主题自带图标）；阅读预览按主题排版渲染字号、行距、段距、缩进、边距、标题对齐/字号/颜色、页眉页脚与背景图透明度。\n【主题库多选】长按主题卡片进入多选：可全选、批量收藏/取消收藏、批量删除（带确认）；返回键退出多选。\n【精简】删除模板工坊与内置样例；高亮规则工具文案改为「选文件 / 附排版包」。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.10.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.9.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.9.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.9.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.9.0/yuemei-1.9.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.10.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.10.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.10.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.10.0/yuemei-1.10.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

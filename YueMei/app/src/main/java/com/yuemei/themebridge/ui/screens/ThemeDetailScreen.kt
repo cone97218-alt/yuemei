@@ -173,9 +173,9 @@ fun ThemeDetailScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     if (previewKind == "shelf") {
-                        BookshelfMock(theme, dark, store, Modifier.fillMaxWidth().height(240.dp))
+                        BookshelfMock(theme, dark, store, Modifier.fillMaxWidth().height(300.dp))
                     } else {
-                        ReaderMock(theme, dark, store, Modifier.fillMaxWidth().height(240.dp))
+                        ReaderMock(theme, dark, store, Modifier.fillMaxWidth().height(300.dp))
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -190,115 +190,95 @@ fun ThemeDetailScreen(
                 }
             }
 
-            // 快速转换
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    PrimaryButton(
-                        text = "转 MD3",
-                        onClick = { vm.convert(theme, AppKind.MD3, true) },
-                        enabled = state.busy == null,
-                        modifier = Modifier.weight(1f),
-                    )
-                    GhostButton(
-                        text = "转 ARC",
-                        onClick = { vm.convert(theme, AppKind.ARC, true) },
-                        enabled = state.busy == null,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    GhostButton(
-                        text = "转 Reeden",
-                        onClick = { vm.convert(theme, AppKind.REEDEN, true) },
-                        enabled = state.busy == null,
-                        modifier = Modifier.weight(1f),
-                    )
-                    GhostButton(
-                        text = "转 Readingo",
-                        onClick = { vm.convert(theme, AppKind.READINGO, true) },
-                        enabled = state.busy == null,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            // 高精度转换
+            // 转换
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader("高精度转换")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Caption("目标", modifier = Modifier.width(34.dp))
-                        SegmentedControl(
-                            listOf(
-                                AppKind.MD3 to "MD3", AppKind.ARC to "ARC",
-                                AppKind.REEDEN to "Reeden", AppKind.READINGO to "Readingo",
-                            ).map { it.first.name to it.second },
-                            hfTarget.name, onSelect = { hfTarget = AppKind.valueOf(it) })
-                    }
-                    if (hfTarget == AppKind.ARC) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Caption("模式", modifier = Modifier.width(34.dp))
-                            SegmentedControl(listOf("config" to "排版", "template" to "模板"), hfMode, onSelect = { hfMode = it })
-                        }
-                        if (hfMode == "template") {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Caption("配色", modifier = Modifier.width(34.dp))
-                                SegmentedControl(listOf("auto" to "自动", "light" to "浅", "dark" to "深"), hfScheme, onSelect = { hfScheme = it })
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Caption("进度条", modifier = Modifier.width(46.dp))
-                                GhostButton(
-                                    text = if (progressName.isBlank()) "选择 SVG" else progressName.take(14),
-                                    onClick = { svgPicker.launch(arrayOf("*/*")) },
-                                    enabled = state.busy == null,
-                                    modifier = Modifier.weight(1f),
-                                    height = 34.dp,
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader("转换")
+                    val targets = listOf(AppKind.MD3, AppKind.ARC, AppKind.REEDEN, AppKind.READINGO).filter { it != theme.source }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        for (k in targets) {
+                            val selected = hfTarget == k
+                            if (selected) {
+                                PrimaryButton(
+                                    text = k.short, onClick = { hfTarget = k },
+                                    enabled = state.busy == null, modifier = Modifier.weight(1f), height = 40.dp,
                                 )
-                                if (progressName.isNotBlank()) {
-                                    Spacer(Modifier.width(6.dp))
-                                    GhostButton(
-                                        text = "清除",
-                                        onClick = { progressSvg = ""; progressName = "" },
-                                        height = 34.dp,
-                                    )
-                                }
+                            } else {
+                                GhostButton(
+                                    text = k.short, onClick = { hfTarget = k },
+                                    enabled = state.busy == null, modifier = Modifier.weight(1f), height = 40.dp,
+                                )
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        ToggleRow("保留高亮", hfHighlights, Modifier.weight(1f)) { hfHighlights = it }
-                        ToggleRow("导出字体", hfFonts, Modifier.weight(1f)) { hfFonts = it }
-                    }
-                    OutlinedTextField(
-                        value = hfKey,
-                        onValueChange = { hfKey = it },
-                        label = { Text("密码 / redKey", fontSize = 11.sp) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         GhostButton(
                             text = "检查",
                             onClick = { vm.inspectTheme(theme, buildOptions()) },
                             enabled = state.busy == null,
                             modifier = Modifier.weight(1f),
-                            height = 40.dp,
+                            height = 42.dp,
                         )
                         PrimaryButton(
-                            text = "开始转换",
+                            text = "转换为 ${hfTarget.short}",
                             onClick = { vm.convertHighFidelity(theme, hfTarget, buildOptions()) },
                             enabled = state.busy == null,
-                            modifier = Modifier.weight(1.5f),
-                            height = 40.dp,
+                            modifier = Modifier.weight(1.6f),
+                            height = 42.dp,
                         )
                     }
                     state.inspect?.let { ins ->
                         InspectCard(ins, onClear = { vm.clearInspect() })
+                    }
+                    CollapsibleCard("选项") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (hfTarget == AppKind.ARC) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Caption("模式", modifier = Modifier.width(40.dp))
+                                    SegmentedControl(listOf("config" to "排版", "template" to "模板"), hfMode, onSelect = { hfMode = it })
+                                }
+                                if (hfMode == "template") {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Caption("配色", modifier = Modifier.width(40.dp))
+                                        SegmentedControl(listOf("auto" to "自动", "light" to "浅", "dark" to "深"), hfScheme, onSelect = { hfScheme = it })
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Caption("进度条", modifier = Modifier.width(46.dp))
+                                        GhostButton(
+                                            text = if (progressName.isBlank()) "选择 SVG" else progressName.take(14),
+                                            onClick = { svgPicker.launch(arrayOf("*/*")) },
+                                            enabled = state.busy == null,
+                                            modifier = Modifier.weight(1f),
+                                            height = 34.dp,
+                                        )
+                                        if (progressName.isNotBlank()) {
+                                            Spacer(Modifier.width(6.dp))
+                                            GhostButton(
+                                                text = "清除",
+                                                onClick = { progressSvg = ""; progressName = "" },
+                                                height = 34.dp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                ToggleRow("保留高亮", hfHighlights, Modifier.weight(1f)) { hfHighlights = it }
+                                ToggleRow("导出字体", hfFonts, Modifier.weight(1f)) { hfFonts = it }
+                            }
+                            OutlinedTextField(
+                                value = hfKey,
+                                onValueChange = { hfKey = it },
+                                label = { Text("密码 / redKey（加密包才需要）", fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }

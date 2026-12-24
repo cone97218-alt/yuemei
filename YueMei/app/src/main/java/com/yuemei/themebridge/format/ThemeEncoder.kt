@@ -1018,7 +1018,7 @@ object ThemeEncoder {
                     }
                 }
                 notes.add("自定义配色需要 Android 12 及以上")
-                notes.add("阅读样式已按物理行高换算行距/段距、字距使用 em 单位、行距段距取整为 Int；带高亮规则的高精度转换可在主题详情选用高精度引擎")
+                notes.add("阅读样式已按物理行高换算行距/段距、字距使用 em 单位、行距段距取整为 Int；需要保留高亮规则可在主题详情用「转换」")
             }
             AppKind.ARC -> {
                 val arr = JSONArray()

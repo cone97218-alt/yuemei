@@ -92,19 +92,11 @@ fun InboxScreen(
         // 文件导入 + 内置样例
         AppCard {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    PrimaryButton(
-                        text = "选择文件",
-                        onClick = { picker.launch(arrayOf("*/*")) },
-                        modifier = Modifier.weight(1.15f),
-                    )
-                    TonalButton(
-                        text = "内置样例",
-                        onClick = { vm.importBundledSamples() },
-                        enabled = state.busy == null,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                PrimaryButton(
+                    text = "选择文件",
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Caption("支持 MD3 / ARC / Reeden / Readingo 主题包与截图")
             }
         }

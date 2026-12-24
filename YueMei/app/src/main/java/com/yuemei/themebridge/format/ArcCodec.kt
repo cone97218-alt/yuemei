@@ -386,7 +386,7 @@ object ArcCodec {
     }
 
     private fun notesForArchiveLayout(rc: org.json.JSONObject): List<String> =
-        if (rc.arr("highlightRules")?.length() ?: 0 > 0) listOf("原排版包含高亮规则，内置阅读样式导出不会写入高亮规则；可用高精度引擎导出 Archive 阅读模板包以保留高亮") else emptyList()
+        if (rc.arr("highlightRules")?.length() ?: 0 > 0) listOf("原排版包含高亮规则，内置阅读样式导出不会写入高亮规则；可在主题详情用「转换」导出 Archive 阅读模板包以保留高亮") else emptyList()
 
     /** ARC 导出的配色 JSON（可能带本机图片路径，图片无法迁移）。 */
     fun decodeJson(root: JSONObject, fallbackName: String, ctx: DecodeContext): UnifiedTheme {

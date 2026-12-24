@@ -434,7 +434,7 @@ object ReedenCodec {
         } else if (!lightJson?.str("navbarPackId").isNullOrBlank() || !darkJson?.str("navbarPackId").isNullOrBlank()) {
             notes.add("Reeden 底栏图标包未能匹配到位图文件（可能全是 SVG 或目录结构非常规）")
         }
-        if (svgSkipped > 0) notes.add("有 $svgSkipped 个底栏图标是 SVG，内置解析器仅支持位图，已跳过（可用高精度引擎在 WebView 中光栅化 SVG）")
+        if (svgSkipped > 0) notes.add("有 $svgSkipped 个底栏图标是 SVG，内置解析器仅支持位图，已跳过（在主题详情用「转换」可保留 SVG 图标）")
         if (unmappedTabs.isNotEmpty()) notes.add("部分 Reeden 底栏未映射到 MD3：${unmappedTabs.joinToString("、")}")
 
         // 阅读配色：reader_schema/<id>/schema.json（支持目录回退与日间缺失时借用夜间排版）

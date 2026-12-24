@@ -202,6 +202,8 @@ private fun AppRoot(vm: AppViewModel) {
                         hasUpdate = state.updateInfo != null,
                         updateChecking = state.updateChecking,
                         onCheckUpdate = { vm.openUpdateDialog() },
+                        onDeleteThemes = { ids -> vm.deleteThemes(ids) },
+                        onFavoriteThemes = { ids, fav -> vm.setFavoriteThemes(ids, fav) },
                     )
                     else -> ToolsScreen(state = state, vm = vm)
                 }

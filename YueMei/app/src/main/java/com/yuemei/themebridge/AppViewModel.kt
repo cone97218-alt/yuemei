@@ -24,7 +24,6 @@ import com.yuemei.themebridge.model.LinkKind
 import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.engine.JsThemeEngine
 import com.yuemei.themebridge.format.RedPrivateCodec
-import com.yuemei.themebridge.format.TemplatePack
 import com.yuemei.themebridge.format.ThemeEncoder
 import com.yuemei.themebridge.model.GeneratedFile
 import org.json.JSONObject
@@ -74,7 +73,6 @@ data class UiState(
     val inspect: InspectSummary? = null,
     val toolOutcome: ConversionOutcome? = null,
     val highlightTool: HighlightToolState? = null,
-    val templateDraft: TemplateDraftState? = null,
     val redMapping: RedMappingState? = null,
     val remapResultThemeId: String? = null,
 )
@@ -110,18 +108,6 @@ data class HighlightToolState(
     val enableSelected: Boolean = true,
     val syncTitleAlignment: Boolean = true,
     val parsing: Boolean = false,
-)
-
-data class TemplateDraftState(
-    val themeId: String,
-    val themeName: String,
-    val fileName: String,
-    val name: String,
-    val description: String,
-    val css: String,
-    val firstPageHtml: String,
-    val otherPageHtml: String,
-    val rawJson: String,
 )
 
 data class RedImageUi(
@@ -839,72 +825,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun clearToolOutcome() = _state.update { it.copy(toolOutcome = null) }
 
-    // ---------------------------------------------------------------- 模板工坊
-
-    fun generateTemplateDraft(theme: UnifiedTheme) {
-        viewModelScope.launch {
-            _state.update { it.copy(busy = "正在生成模板…", toolOutcome = null) }
-            try {
-                val draft = withContext(Dispatchers.IO) {
-                    val outcome = repo.convertHighFidelity(theme, AppKind.ARC, JsThemeEngine.Options(layoutMode = "template"))
-                    val tpl = outcome.files.firstOrNull { it.name.contains("阅读模板") || it.name.lowercase().contains("template") } ?: outcome.files.lastOrNull()
-                        ?: throw IllegalStateException("未生成模板文件")
-                    val bytes = File(tpl.path).readBytes()
-                    val d = TemplatePack.parseZip(tpl.name, bytes) ?: throw IllegalStateException("模板包内未找到 readerTemplate.json")
-                    TemplateDraftState(theme.id, theme.name, d.fileName, d.name, d.description, d.css, d.firstPageHtml, d.otherPageHtml, d.raw.toString())
-                }
-                _state.update { it.copy(busy = null, templateDraft = draft) }
-            } catch (e: Exception) {
-                _state.update { it.copy(busy = null, message = "生成失败：" + (e.message ?: "未知错误")) }
-            }
-        }
-    }
-
-    fun updateTemplateDraft(name: String? = null, description: String? = null, css: String? = null, firstPageHtml: String? = null, otherPageHtml: String? = null) {
-        _state.update { st ->
-            st.copy(templateDraft = st.templateDraft?.let { d ->
-                d.copy(
-                    name = name ?: d.name,
-                    description = description ?: d.description,
-                    css = css ?: d.css,
-                    firstPageHtml = firstPageHtml ?: d.firstPageHtml,
-                    otherPageHtml = otherPageHtml ?: d.otherPageHtml,
-                )
-            })
-        }
-    }
-
-    fun saveTemplateDraft() {
-        val d = _state.value.templateDraft ?: return
-        viewModelScope.launch {
-            _state.update { it.copy(busy = "正在保存模板…") }
-            try {
-                val file = withContext(Dispatchers.IO) {
-                    val raw = JSONObject(d.rawJson)
-                    val draft = TemplatePack.Draft(
-                        fileName = d.fileName, entryName = "readerTemplate.json",
-                        name = d.name.trim().ifBlank { d.themeName }, description = d.description,
-                        css = d.css, firstPageHtml = d.firstPageHtml, otherPageHtml = d.otherPageHtml, raw = raw,
-                    )
-                    val dir = File(repo.exportsDir, "templates")
-                    dir.mkdirs()
-                    val f = File(dir, ThemeEncoder.safeName(draft.name) + "_Archive阅读模板.zip")
-                    f.writeBytes(TemplatePack.buildZip(draft))
-                    f
-                }
-                val outcome = ConversionOutcome(
-                    listOf(GeneratedFile(file.name, file.absolutePath, "application/zip", "Archive 阅读模板包")),
-                    emptyList(),
-                )
-                _state.update { it.copy(busy = null, toolOutcome = outcome, message = "模板已保存") }
-            } catch (e: Exception) {
-                _state.update { it.copy(busy = null, message = "保存失败：" + (e.message ?: "未知错误")) }
-            }
-        }
-    }
-
-    fun clearTemplateDraft() = _state.update { it.copy(templateDraft = null) }
-
     // ---------------------------------------------------------------- RED10 图片映射
 
     fun openRedMapping(theme: UnifiedTheme) {
@@ -994,33 +914,30 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 转换并把产物存进主题库（转换结果直接出现在主题库里，可再次转换 / 发送到 MD3）。 */
-    fun convert(theme: UnifiedTheme, target: AppKind, includeReader: Boolean) {
-        viewModelScope.launch {
-            _state.update { it.copy(busy = "正在转换为 ${target.short} 主题…") }
-            try {
-                val (outcome, saved) = withContext(Dispatchers.IO) { repo.convertAndSave(theme, target, includeReader) }
-                val list = withContext(Dispatchers.IO) { repo.themes() }
-                val msg = when {
-                    outcome.files.isEmpty() -> "没有生成文件"
-                    saved != null -> "转换完成，已存入主题库「${saved.name}」"
-                    else -> "转换完成，生成 ${outcome.files.size} 个文件"
-                }
-                _state.update {
-                    it.copy(
-                        busy = null, themes = list, outcome = outcome, outcomeThemeName = theme.name, outcomeTarget = target,
-                        message = msg,
-                    )
-                }
-            } catch (e: Exception) {
-                _state.update { it.copy(busy = null, message = "转换失败：" + (e.message ?: "未知错误")) }
-            }
-        }
-    }
-
     fun clearOutcome() = _state.update { it.copy(outcome = null, outcomeTarget = null) }
 
     // ---------------------------------------------------------------- 一键发送到 MD3
+
+    fun deleteThemes(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { ids.forEach { repo.delete(it) } }
+            val list = withContext(Dispatchers.IO) { repo.themes() }
+            _state.update { it.copy(themes = list, message = "已删除 ${ids.size} 套主题") }
+        }
+    }
+
+    fun setFavoriteThemes(ids: Collection<String>, favorite: Boolean) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val map = repo.themes().associateBy { it.id }
+                ids.forEach { id -> map[id]?.let { repo.update(it.copy(favorite = favorite)) } }
+            }
+            val list = withContext(Dispatchers.IO) { repo.themes() }
+            _state.update { it.copy(themes = list, message = if (favorite) "已收藏 ${ids.size} 套" else "已取消收藏 ${ids.size} 套") }
+        }
+    }
 
     /** 通过 legado://import/readConfig 把阅读样式（含背景图、字体）直接送进 MD3 的阅读主题列表。 */
     fun importReadStyleToMd3(theme: UnifiedTheme) {
@@ -1038,27 +955,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** 打开 MD3（没装会提示）。 */
     fun openMd3() {
         if (!Md3Handoff.openMd3(app)) toast("没有找到 MD3 版阅读（包名 io.legato.kazusa），请确认已安装")
-    }
-
-    // ---------------------------------------------------------------- 内置测试样例
-
-    /** 导入打包在 assets/samples 里的内置测试样例（导入后就是普通主题，可随时在主题库删除）。 */
-    fun importBundledSamples() {
-        viewModelScope.launch {
-            val files = withContext(Dispatchers.IO) {
-                runCatching {
-                    val assets = app.assets
-                    assets.list("samples").orEmpty().filter { it.isNotBlank() }.sorted().map { name ->
-                        name to assets.open("samples/$name").use { it.readBytes() }
-                    }
-                }.getOrDefault(emptyList())
-            }
-            if (files.isEmpty()) {
-                toast("没有找到内置样例")
-            } else {
-                importFiles(files)
-            }
-        }
     }
 
     // ---------------------------------------------------------------- 在线更新

@@ -2,11 +2,18 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.9.0，约 9.6 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.10.0，约 9.6 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - 样例主题：[samples/](samples/)
 
+
+## v1.10.0 更新
+
+- **转换统一**：去掉普通转换，只保留 Orange 同源转换引擎；主题详情只有「转换」+ 目标格式（自动隐藏同源格式），选项折叠。
+- **预览重做**：书架 / 阅读预览按真机比例与主题排版参数渲染，底栏图标与封面优先用主题资源。
+- **多选操作**：长按主题卡片进入多选，可批量收藏、取消收藏、删除。
+- **精简**：删除模板工坊、内置样例；高亮规则工具文案改为「选文件 / 附排版包」。
 
 ## v1.9.0 更新
 
