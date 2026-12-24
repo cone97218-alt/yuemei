@@ -178,11 +178,15 @@ class ThemeRepository(private val context: Context) {
         store.deleteThemeDir(id)
     }
 
-    fun readUri(uri: Uri): Pair<String, ByteArray> {
-        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+    fun uriName(uri: Uri): String {
+        return context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
             ?: uri.lastPathSegment?.substringAfterLast('/')
             ?: "import.bin"
+    }
+
+    fun readUri(uri: Uri): Pair<String, ByteArray> {
+        val name = uriName(uri)
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw IllegalStateException("无法读取文件：$name")
         return name to bytes

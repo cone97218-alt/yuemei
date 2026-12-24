@@ -2,12 +2,20 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.16.2，约 9.8 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.17.0，约 10 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - **开发交接文档（架构、模块、发版流程、踩坑记录）**：[HANDOFF.md](HANDOFF.md)
 - 样例主题：[samples/](samples/)
 
+
+## v1.17.0 更新
+
+- **小红书 Word 提取网盘链接**：收件箱（导入页）新增「扫描 Word 找链接」入口。
+  - **方案 2（推荐，Shizuku）**：接入 Shizuku，以 shell 身份扫描小红书私有目录 `/sdcard/Android/data/com.xingin.xhs` 里最近 7 / 30 / 90 天的 `.docx` / `.doc`，批量提取网盘链接与提取码；显示「正在扫描第 x/y 个文档」，支持取消、逐条「加入收件箱」/「浏览网盘」，以及「全选加入收件箱」。页面按未安装 / 未运行 / 未授权 / 已授权显示引导（手机重启后 Shizuku 需重新用无线调试启动，一般不用重新配对）。
+  - **方案 1（零权限兜底）**：阅美注册为 Word 文档的打开方式，在小红书或文件管理器里长按 Word →「用其他应用打开」→「阅美」即可直接解析；也可在页面里手动选择 Word 文件或整个目录（SAF）扫描。
+  - **解析能力**：`.docx` 同时读取可见文字与隐藏文字（白色/同色文字、`w:vanish`、白色高亮），隐藏文字里的提取码优先；支持链接中间插汉字/空格（如 `pan.baidu.com/s/1abc中文def` 自动还原为完整链接）、提取码插空格（`提 取 码：a 1 2 3` → `a123`）；旧版 `.doc` 尽力启发式提取；结果按最终 URL 去重，保留来源文档名与原文片段，链接和提取码都可一键复制。
+- 依赖新增 `dev.rikka.shizuku:api:13.1.0` / `provider:13.1.0`；新增 7 个解析单测（共 45 个全部通过）。
 
 ## v1.16.2 更新
 

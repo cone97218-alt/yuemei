@@ -13,8 +13,8 @@ android {
         applicationId = "com.yuemei.themebridge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.16.2"
+        versionCode = 29
+        versionName = "1.17.0"
     }
 
     buildTypes {
@@ -54,6 +54,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("com.caverock:androidsvg-aar:1.4")
+    // Shizuku：以 shell 身份读取小红书私有目录里的 Word 文档
+    implementation("dev.rikka.shizuku:api:13.1.0")
+    implementation("dev.rikka.shizuku:provider:13.1.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

@@ -74,6 +74,11 @@ fun InboxScreen(
         if (uris.isNotEmpty()) vm.importUris(uris)
     }
 
+    if (state.wordScan.open) {
+        WordScanScreen(state = state, vm = vm, onBack = { vm.closeWordScan() })
+        return
+    }
+
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -98,6 +103,19 @@ fun InboxScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Caption("支持 MD3 / ARC / Reeden / Readingo 主题包与截图")
+            }
+        }
+
+        // Word 提取网盘链接入口
+        AppCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader("Word 提取网盘链接")
+                Caption("扫描小红书下载的 Word 文档（.docx / .doc），自动提取里面的网盘分享链接和提取码；支持隐藏文字、同色文字和链接中插字。")
+                PrimaryButton(
+                    text = "扫描 Word 找链接",
+                    onClick = { vm.openWordScan() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 

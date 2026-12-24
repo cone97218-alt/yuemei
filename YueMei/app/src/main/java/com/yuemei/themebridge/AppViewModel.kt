@@ -7,6 +7,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -43,11 +44,20 @@ import com.yuemei.themebridge.net.LinkParser
 import com.yuemei.themebridge.net.Md3Handoff
 import com.yuemei.themebridge.net.UpdateChecker
 import com.yuemei.themebridge.store.ThemeRepository
+import com.yuemei.themebridge.word.SafWordScanner
+import com.yuemei.themebridge.word.ShizukuScanner
+import com.yuemei.themebridge.word.ShizukuStatus
+import com.yuemei.themebridge.word.WordDocResult
+import com.yuemei.themebridge.word.WordLink
+import com.yuemei.themebridge.word.WordLinkExtractor
+import com.yuemei.themebridge.word.WordScanState
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
@@ -59,6 +69,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 
 data class UiState(
     val themes: List<UnifiedTheme> = emptyList(),
@@ -87,6 +98,8 @@ data class UiState(
     val redMapping: RedMappingState? = null,
     val remapResultThemeId: String? = null,
     val md3Merge: Md3MergeState? = null,
+    /** Word 网盘链接提取（Shizuku 扫描 / 分享打开 Word）。 */
+    val wordScan: WordScanState = WordScanState(),
 )
 
 data class Md3MergeState(
@@ -185,6 +198,28 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    // Word 扫描任务与 Shizuku 状态监听
+    private var wordScanJob: Job? = null
+    @Volatile
+    private var wordScanCancelled = false
+    private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener { refreshShizukuStatus() }
+    private val shizukuBinderDeadListener = Shizuku.OnBinderDeadListener { refreshShizukuStatus() }
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == ShizukuScanner.REQUEST_CODE) {
+            val ok = grantResult == PackageManager.PERMISSION_GRANTED
+            refreshShizukuStatus()
+            _state.update {
+                it.copy(
+                    wordScan = it.wordScan.copy(
+                        message = if (ok) "已获得 Shizuku 权限，可以开始扫描了" else "未授权 Shizuku 权限，无法读取小红书私有目录",
+                        messageIsError = !ok,
+                    )
+                )
+            }
+            if (ok) toast("已获得 Shizuku 权限")
+        }
+    }
+
     // 更新包放应用内部目录（files/updates），比外部目录更稳，FileProvider 也已映射
     private val updatesDir: File = File(app.filesDir, "updates")
 
@@ -223,6 +258,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             UpdateInstallBus.events.collect { (status, msg) -> handleInstallStatus(status, msg) }
         }
+        runCatching {
+            Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener)
+            Shizuku.addBinderDeadListener(shizukuBinderDeadListener)
+            Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+        }
+        refreshShizukuStatus()
     }
 
     fun refresh() {
@@ -340,6 +381,442 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun removeInboxLink(url: String) = _state.update { st -> st.copy(inbox = st.inbox.filterNot { it.url == url }) }
 
     fun clearInbox() = _state.update { it.copy(inbox = emptyList()) }
+
+    // ---------------------------------------------------------------- Word 网盘链接提取
+
+    fun openWordScan() {
+        refreshShizukuStatus()
+        _state.update { it.copy(wordScan = it.wordScan.copy(open = true)) }
+    }
+
+    fun closeWordScan() {
+        if (_state.value.wordScan.scanning) cancelWordScan()
+        _state.update { it.copy(wordScan = it.wordScan.copy(open = false)) }
+    }
+
+    fun setWordScanDays(days: Int) {
+        val d = days.coerceIn(1, 365)
+        _state.update { it.copy(wordScan = it.wordScan.copy(days = d)) }
+    }
+
+    fun refreshShizukuStatus() {
+        viewModelScope.launch {
+            val st = withContext(Dispatchers.IO) {
+                runCatching { ShizukuScanner.status(app) }.getOrDefault(ShizukuStatus.UNKNOWN)
+            }
+            _state.update { it.copy(wordScan = it.wordScan.copy(status = st)) }
+        }
+    }
+
+    fun requestShizukuPermission() {
+        when (_state.value.wordScan.status) {
+            ShizukuStatus.NOT_INSTALLED -> {
+                toast("请先安装并启动 Shizuku")
+                return
+            }
+            ShizukuStatus.NOT_RUNNING -> {
+                toast("Shizuku 服务未运行，请先用无线调试启动 Shizuku")
+                return
+            }
+            ShizukuStatus.GRANTED -> {
+                toast("已经拥有 Shizuku 权限")
+                return
+            }
+            else -> {}
+        }
+        try {
+            Shizuku.requestPermission(ShizukuScanner.REQUEST_CODE)
+        } catch (e: Exception) {
+            toast("申请权限失败：" + readableError(e))
+            refreshShizukuStatus()
+        }
+    }
+
+    fun cancelWordScan() {
+        wordScanCancelled = true
+        wordScanJob?.cancel()
+    }
+
+    fun startWordScan() {
+        if (_state.value.wordScan.scanning) return
+        wordScanCancelled = false
+        val days = _state.value.wordScan.days
+        wordScanJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    wordScan = it.wordScan.copy(
+                        scanning = true, progress = "正在检查 Shizuku…", results = emptyList(),
+                        message = null, messageIsError = false, sourceNote = null,
+                    )
+                )
+            }
+            try {
+                val status = withContext(Dispatchers.IO) {
+                    runCatching { ShizukuScanner.status(app) }.getOrDefault(ShizukuStatus.UNKNOWN)
+                }
+                _state.update { it.copy(wordScan = it.wordScan.copy(status = status)) }
+                if (status != ShizukuStatus.GRANTED) {
+                    val msg = when (status) {
+                        ShizukuStatus.NOT_INSTALLED -> "未安装 Shizuku：请先安装 Shizuku 并用无线调试启动"
+                        ShizukuStatus.NOT_RUNNING -> "Shizuku 服务未运行：请打开 Shizuku，用无线调试启动后重试（手机重启后需要重新启动）"
+                        ShizukuStatus.NOT_GRANTED -> "还没有获得 Shizuku 授权，请点「申请 Shizuku 权限」"
+                        else -> "无法检测 Shizuku 状态，请点「刷新状态」重试"
+                    }
+                    _state.update {
+                        it.copy(
+                            wordScan = it.wordScan.copy(
+                                scanning = false, progress = "", message = msg, messageIsError = true,
+                            )
+                        )
+                    }
+                    return@launch
+                }
+                val outcome = withContext(Dispatchers.IO) { performWordScan(days) }
+                _state.update { st ->
+                    val ws = st.wordScan
+                    val msg = when {
+                        outcome.errorMessage != null -> outcome.errorMessage
+                        outcome.totalLinks == 0 -> buildString {
+                            append("扫描了 ${outcome.scanned} 个 Word 文档，没有识别到网盘链接")
+                            if (outcome.failed > 0) append("（其中 ${outcome.failed} 个读取失败）")
+                            append("；可以试试把天数调大")
+                        }
+                        else -> "扫描完成：${outcome.scanned} 个文档，识别到 ${outcome.totalLinks} 条链接"
+                    }
+                    st.copy(
+                        wordScan = ws.copy(
+                            scanning = false, progress = "", results = outcome.docs, message = msg,
+                            messageIsError = outcome.errorMessage != null,
+                            scannedAt = System.currentTimeMillis(),
+                            sourceNote = outcome.sourceNote,
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                _state.update {
+                    it.copy(
+                        wordScan = it.wordScan.copy(
+                            scanning = false, progress = "", message = "已取消扫描", messageIsError = false,
+                        )
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        wordScan = it.wordScan.copy(
+                            scanning = false, progress = "", message = "扫描失败：" + readableError(e), messageIsError = true,
+                        )
+                    )
+                }
+            } finally {
+                wordScanCancelled = false
+            }
+        }
+    }
+
+    private data class WordScanOutcome(
+        val docs: List<WordDocResult>,
+        val scanned: Int,
+        val totalLinks: Int,
+        val failed: Int = 0,
+        val errorMessage: String? = null,
+        val sourceNote: String? = null,
+    )
+
+    /** 在 IO 线程执行 Shizuku 扫描：探测目录 → find 文档 → 逐个 base64 读取 → 解析提取。 */
+    private fun performWordScan(days: Int): WordScanOutcome {
+        val stop = { wordScanCancelled }
+        val probe = ShizukuScanner.exec(ShizukuScanner.probeCommand(), 10000, stop)
+        if (probe.cancelled) throw CancellationException("已取消扫描")
+        if (probe.timedOut) return WordScanOutcome(emptyList(), 0, 0, errorMessage = "访问小红书目录超时，请重试")
+        val probeText = (probe.stdout + "\n" + probe.stderr).trim()
+        if (probe.exitCode != 0 || probe.stdout.isBlank()) {
+            val detail = probeText.lines().firstOrNull { it.isNotBlank() }?.take(120).orEmpty()
+            val why = when {
+                detail.contains("No such file", true) || detail.contains("不存在") ->
+                    "没有找到小红书私有目录（可能未安装小红书或还没下载过文件）"
+                detail.contains("Permission", true) ->
+                    "没有读取权限，请确认 Shizuku 已授权并正在运行"
+                detail.isNotEmpty() -> detail
+                else -> "目录不存在或无法访问"
+            }
+            return WordScanOutcome(emptyList(), 0, 0, errorMessage = "无法访问小红书目录：$why")
+        }
+        _state.update { it.copy(wordScan = it.wordScan.copy(progress = "正在查找最近 $days 天的 Word 文档…")) }
+        val find = ShizukuScanner.exec(ShizukuScanner.findDocsCommand(days), 30000, stop)
+        if (find.cancelled) throw CancellationException("已取消扫描")
+        if (find.timedOut) return WordScanOutcome(emptyList(), 0, 0, errorMessage = "查找 Word 文档超时，请重试")
+        val files = ShizukuScanner.parseDocList(find.stdout)
+        val subDirs = runCatching {
+            ShizukuScanner.exec(ShizukuScanner.listSubDirsCommand(), 6000, stop).stdout.trim()
+        }.getOrDefault("")
+        if (files.isEmpty()) {
+            val hint = if (subDirs.isNotBlank()) "（目录内容：${subDirs.replace('\n', '、').take(100)}）" else ""
+            return WordScanOutcome(
+                emptyList(), 0, 0,
+                errorMessage = "最近 $days 天没有在小红书目录里找到 Word 文档$hint。可以试试把天数调大，或在 App 里用其他应用打开 Word 文档。",
+                sourceNote = subDirs.takeIf { it.isNotBlank() },
+            )
+        }
+        val docs = ArrayList<WordDocResult>()
+        val seenUrls = HashSet<String>()
+        var totalLinks = 0
+        var failed = 0
+        for ((index, f) in files.withIndex()) {
+            if (wordScanCancelled) throw CancellationException("已取消扫描")
+            _state.update {
+                it.copy(wordScan = it.wordScan.copy(progress = "正在扫描第 ${index + 1}/${files.size} 个文档：${f.name}"))
+            }
+            if (f.size > ShizukuScanner.MAX_FILE_BYTES) {
+                failed++
+                docs.add(
+                    WordDocResult(
+                        docName = f.name, path = f.path, mtimeMs = f.mtimeSec * 1000, size = f.size,
+                        error = "文件过大（${f.size / 1024 / 1024} MB），已跳过",
+                    )
+                )
+                continue
+            }
+            try {
+                val bytes = ShizukuScanner.readFile(f.path, 25000, stop)
+                val extracted = WordLinkExtractor.extract(f.name, bytes)
+                val unique = ArrayList<WordLink>()
+                for (link in extracted.links) {
+                    if (seenUrls.add(WordLinkExtractor.dedupeKey(link.url))) unique.add(link)
+                }
+                totalLinks += unique.size
+                val warning = when {
+                    unique.isNotEmpty() && extracted.format == "doc" -> extracted.warnings.firstOrNull()
+                    unique.isEmpty() && extracted.warnings.isNotEmpty() && extracted.format != "doc" -> extracted.warnings.first()
+                    else -> null
+                }
+                if (unique.isNotEmpty() || warning != null) {
+                    docs.add(
+                        WordDocResult(
+                            docName = f.name, path = f.path, mtimeMs = f.mtimeSec * 1000, size = f.size,
+                            links = unique, warning = warning,
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failed++
+                docs.add(
+                    WordDocResult(
+                        docName = f.name, path = f.path, mtimeMs = f.mtimeSec * 1000, size = f.size,
+                        error = readableError(e),
+                    )
+                )
+            }
+        }
+        return WordScanOutcome(
+            docs = docs, scanned = files.size, totalLinks = totalLinks, failed = failed,
+            sourceNote = subDirs.takeIf { it.isNotBlank() },
+        )
+    }
+
+    /** 判断一个 content:// URI 是不是 Word 文档（后缀或 MIME）。 */
+    fun isWordUri(uri: Uri): Boolean {
+        val name = runCatching { repo.uriName(uri) }.getOrNull().orEmpty().lowercase()
+        if (name.endsWith(".docx") || name.endsWith(".doc")) return true
+        val mime = runCatching { app.contentResolver.getType(uri) }.getOrNull().orEmpty().lowercase()
+        return mime == "application/msword" ||
+            mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    }
+
+    /** 方案 1：处理「用其他应用打开 / 分享」进来的 Word 文档 URI。 */
+    fun handleWordUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在读取 Word 文档…") }
+            val docs = ArrayList<WordDocResult>()
+            val seen = HashSet<String>()
+            val errors = ArrayList<String>()
+            var totalLinks = 0
+            for (uri in uris) {
+                try {
+                    val (name, bytes) = withContext(Dispatchers.IO) { repo.readUri(uri) }
+                    val extracted = withContext(Dispatchers.IO) { WordLinkExtractor.extract(name, bytes) }
+                    val unique = ArrayList<WordLink>()
+                    for (l in extracted.links) {
+                        if (seen.add(WordLinkExtractor.dedupeKey(l.url))) unique.add(l)
+                    }
+                    totalLinks += unique.size
+                    val warning = when {
+                        unique.isNotEmpty() && extracted.format == "doc" -> extracted.warnings.firstOrNull()
+                        unique.isEmpty() && extracted.warnings.isNotEmpty() -> extracted.warnings.first()
+                        else -> null
+                    }
+                    docs.add(WordDocResult(docName = name, links = unique, size = bytes.size.toLong(), warning = warning))
+                } catch (e: Exception) {
+                    errors.add(readableError(e))
+                }
+            }
+            val firstWarning = docs.firstNotNullOfOrNull { it.warning }
+            val msg = when {
+                docs.isEmpty() && errors.isNotEmpty() -> "读取 Word 文档失败：" + errors.distinct().joinToString("；")
+                totalLinks == 0 -> "已读取 ${docs.size} 个 Word 文档，没有识别到网盘链接" +
+                    (firstWarning?.let { "（$it）" } ?: "")
+                else -> "已从 Word 文档识别到 $totalLinks 条链接"
+            }
+            _state.update {
+                it.copy(
+                    busy = null,
+                    wordScan = it.wordScan.copy(
+                        open = true, scanning = false, progress = "", results = docs, message = msg,
+                        messageIsError = totalLinks == 0 && errors.isNotEmpty(),
+                        scannedAt = System.currentTimeMillis(),
+                        sourceNote = "来自「用其他应用打开 / 分享」的 Word 文档",
+                    ),
+                )
+            }
+        }
+    }
+
+    fun addWordLinkToInbox(link: WordLink) {
+        val inboxLink = link.toInboxLink()
+        _state.update { st ->
+            if (st.inbox.any { it.url == inboxLink.url }) {
+                st.copy(message = "这条链接已经在收件箱里了")
+            } else {
+                st.copy(inbox = listOf(inboxLink) + st.inbox, message = "已加入收件箱：${inboxLink.title}")
+            }
+        }
+    }
+
+    fun addAllWordResultsToInbox() {
+        val links = _state.value.wordScan.results.flatMap { it.links }.map { it.toInboxLink() }
+        if (links.isEmpty()) {
+            toast("没有可加入收件箱的链接")
+            return
+        }
+        var added = 0
+        _state.update { st ->
+            val existing = st.inbox.map { it.url }.toMutableSet()
+            val newOnes = ArrayList<InboxLink>()
+            for (l in links) {
+                if (existing.add(l.url)) {
+                    newOnes.add(l)
+                    added++
+                }
+            }
+            st.copy(
+                inbox = newOnes + st.inbox,
+                message = if (added > 0) "已把 $added 条链接加入收件箱" else "这些链接都已经在收件箱里了",
+            )
+        }
+    }
+
+    /** 手动选择目录（SAF）后扫描其中的 Word 文档。 */
+    fun scanWordFromTree(treeUri: Uri) {
+        if (_state.value.wordScan.scanning) return
+        wordScanCancelled = false
+        wordScanJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    wordScan = it.wordScan.copy(
+                        open = true, scanning = true, progress = "正在读取所选目录…", results = emptyList(),
+                        message = null, messageIsError = false, sourceNote = "手动选择的目录（SAF）",
+                    )
+                )
+            }
+            try {
+                val res: Pair<List<WordDocResult>, String?> = withContext(Dispatchers.IO) {
+                    val found = SafWordScanner.listWordDocs(app, treeUri)
+                    if (found.isEmpty()) {
+                        return@withContext Pair<List<WordDocResult>, String?>(emptyList(), "所选目录里没有找到 .doc/.docx 文件")
+                    }
+                    val out = ArrayList<WordDocResult>()
+                    val seen = HashSet<String>()
+                    for ((i, item) in found.withIndex()) {
+                        if (wordScanCancelled) throw CancellationException("已取消扫描")
+                        _state.update {
+                            it.copy(wordScan = it.wordScan.copy(progress = "正在扫描第 ${i + 1}/${found.size} 个文档：${item.first}"))
+                        }
+                        try {
+                            val bytes = app.contentResolver.openInputStream(item.second)?.use { it.readBytes() }
+                                ?: throw IllegalStateException("无法读取文件")
+                            val extracted = WordLinkExtractor.extract(item.first, bytes)
+                            val unique = ArrayList<WordLink>()
+                            for (l in extracted.links) {
+                                if (seen.add(WordLinkExtractor.dedupeKey(l.url))) unique.add(l)
+                            }
+                            val warning = when {
+                                unique.isNotEmpty() && extracted.format == "doc" -> extracted.warnings.firstOrNull()
+                                unique.isEmpty() && extracted.warnings.isNotEmpty() && extracted.format != "doc" -> extracted.warnings.first()
+                                else -> null
+                            }
+                            if (unique.isNotEmpty() || warning != null) {
+                                out.add(
+                                    WordDocResult(
+                                        docName = item.first, path = item.second.toString(), links = unique,
+                                        size = bytes.size.toLong(), warning = warning,
+                                    )
+                                )
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            out.add(
+                                WordDocResult(
+                                    docName = item.first, path = item.second.toString(),
+                                    error = readableError(e),
+                                )
+                            )
+                        }
+                    }
+                    Pair<List<WordDocResult>, String?>(out, null)
+                }
+                val (results, emptyMsg) = res
+                val totalLinks = results.sumOf { it.links.size }
+                val failed = results.count { it.error != null }
+                val msg = emptyMsg ?: when {
+                    totalLinks == 0 -> "扫描完成：没有识别到网盘链接" + if (failed > 0) "（其中 $failed 个读取失败）" else ""
+                    else -> "扫描完成：识别到 $totalLinks 条链接"
+                }
+                _state.update {
+                    it.copy(
+                        wordScan = it.wordScan.copy(
+                            scanning = false, progress = "", results = results, message = msg,
+                            messageIsError = emptyMsg != null,
+                            scannedAt = System.currentTimeMillis(),
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                _state.update {
+                    it.copy(
+                        wordScan = it.wordScan.copy(
+                            scanning = false, progress = "", message = "已取消扫描", messageIsError = false,
+                        )
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        wordScan = it.wordScan.copy(
+                            scanning = false, progress = "", message = "扫描失败：" + readableError(e), messageIsError = true,
+                        )
+                    )
+                }
+            } finally {
+                wordScanCancelled = false
+            }
+        }
+    }
+
+    private fun readableError(e: Throwable): String {
+        val msg = e.message?.trim()
+        if (!msg.isNullOrEmpty() && msg != "null") return msg
+        return when (e) {
+            is SecurityException -> "没有读取权限"
+            is java.io.FileNotFoundException -> "文件不存在或无法访问"
+            else -> "操作失败，请重试"
+        }
+    }
 
     /** 下载直链（或 legado:// 链接里的 src）并自动识别导入。 */
     fun downloadAndImport(link: InboxLink) {
@@ -1763,5 +2240,14 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** 系统 Toast：在弹窗之上也可见（Snackbar 会被弹窗挡住）。 */
     private fun sysToast(msg: String) {
         runCatching { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
+    }
+
+    override fun onCleared() {
+        runCatching {
+            Shizuku.removeBinderReceivedListener(shizukuBinderReceivedListener)
+            Shizuku.removeBinderDeadListener(shizukuBinderDeadListener)
+            Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        }
+        super.onCleared()
     }
 }

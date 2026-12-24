@@ -1,14 +1,14 @@
 {
-  "versionCode": 28,
-  "versionName": "1.16.2",
+  "versionCode": 29,
+  "versionName": "1.17.0",
   "publishedAt": "2026-12-24",
-  "notes": "【内置网页下载优化】在网页里点文件下载后不再关闭网页：下载改为后台排队，网页弹窗顶部新增下载任务面板，实时显示「正在下载 / 已导入 / 失败」与进度，可以留在百度页面里连续点下一个文件；关掉弹窗下载也会继续，完成后有提示。\n【网页弹窗空白条修复】为内置网页补上 JS 弹窗（alert / confirm）处理，百度页面的提示（例如批量下载报错）会以正常弹窗文字显示，不再出现很宽很矮的空白条。\n【说明】网页版百度批量下载失败是百度网页自身的限制（页面脚本报错），App 无法绕过；建议继续单个点击下载。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.2.apk",
+  "notes": "【新功能：小红书 Word 提取网盘链接】收件箱（导入页）新增「扫描 Word 找链接」入口，自动读取小红书下载的 Word 文档（.docx / .doc），提取里面的网盘分享链接和提取码，不用再找文件用 WPS 打开复制。\n【Shizuku 批量扫描】安装并启动 Shizuku 后，可以一键扫描小红书私有目录里最近 7 / 30 / 90 天的 Word 文档，显示扫描进度、支持取消；结果按文档列出链接与提取码，可复制、单条或全选加入收件箱、直接浏览网盘。手机重启后 Shizuku 需重新用无线调试启动（一般不用重新配对）。\n【零权限兜底】没有 Shizuku 也能用：在小红书或文件管理器里长按 Word 文档 →「用其他应用打开」→ 选择「阅美」即可直接解析；也可以在页面里手动选择 Word 文件或目录扫描。\n【隐藏内容也能提取】支持作者故意藏起来的文字（白色/同背景色文字、隐藏文字属性），隐藏文字里的提取码优先；支持链接中间插汉字或空格、提取码写成「提 取 码：a 1 2 3」这类写法，自动还原成完整链接和提取码。\n【说明】旧版 .doc 为启发式提取，若缺少链接建议用 WPS 另存为 .docx 后重试。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.17.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.2.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.16.2.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.16.2.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.16.2/yuemei-1.16.2.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.17.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.17.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.17.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.17.0/yuemei-1.17.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

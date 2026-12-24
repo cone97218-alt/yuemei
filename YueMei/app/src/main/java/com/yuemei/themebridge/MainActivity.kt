@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity() {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
                 if (stream != null) {
-                    vm.importUris(listOf(stream))
+                    routeUris(listOf(stream))
                 } else {
                     intent.getStringExtra(Intent.EXTRA_TEXT)?.let { vm.handleText(it) }
                 }
@@ -109,10 +109,19 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
                 }
-                vm.importUris(uris)
+                routeUris(uris)
             }
-            Intent.ACTION_VIEW -> intent.data?.let { vm.importUris(listOf(it)) }
+            Intent.ACTION_VIEW -> intent.data?.let { routeUris(listOf(it)) }
         }
+    }
+
+    /** Word 文档走网盘链接提取（方案 1 兜底），其他文件仍按主题文件导入。 */
+    private fun routeUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val word = uris.filter { vm.isWordUri(it) }
+        val others = uris.filterNot { vm.isWordUri(it) }
+        if (word.isNotEmpty()) vm.handleWordUris(word)
+        if (others.isNotEmpty()) vm.importUris(others)
     }
 }
 
@@ -149,6 +158,11 @@ private fun AppRoot(vm: AppViewModel) {
             editorId = null
             vm.consumeRemapResult()
         }
+    }
+
+    // 从外部「用其他应用打开 / 分享」Word 文档进来时，自动打开导入页承载 Word 结果页
+    LaunchedEffect(state.wordScan.open) {
+        if (state.wordScan.open) importOpen = true
     }
 
     val detail = state.themes.firstOrNull { it.id == detailId }
