@@ -1,14 +1,14 @@
 {
-  "versionCode": 20,
-  "versionName": "1.13.0",
+  "versionCode": 21,
+  "versionName": "1.13.1",
   "publishedAt": "2026-12-24",
-  "notes": "【预览修复】封面按 MD3 实际 5:7 比例显示，不再被拉伸裁切；按 MD3 主题的封面设置决定是否显示书名/作者。\n【MD3 底栏还原】预览按 MD3 实际设置渲染底栏：悬浮胶囊（液态玻璃）样式、按开关显示 首页/书架/发现/订阅/我的、默认仅选中项显示文字、选中项胶囊指示，与 MD3 实际观感一致。\n【透明背景主题】修复 Readingo 等转为 MD3 后预览多出白底的问题：识别 MD3 的透明背景（themeBackgroundColor=0），预览用柔和壁纸底代替白底。\n【转换默认项】「保留高亮」「导出字体」默认开启。\n【性能优化】主题库索引与预览图片加入内存缓存，减少重复读取与解码；卡片预览减少加载图片数量；主题模型标记为稳定以减少无意义重组。\n【记住滚动位置】主题库的滚动位置、搜索词与筛选条件在进出详情页后保持，不再回到顶部。\n【一键导入 MD3】主题详情新增「一键导入 MD3」：主题包自动保存到 下载/阅美，阅读排版自动导入 MD3 并打开；非 MD3 主题会自动完成转换；转 MD3 完成后直接进入合并好的条目。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.13.0.apk",
+  "notes": "【底栏图标对齐】MD3 悬浮底栏图标固定在正中，文字贴底显示，切换选中项时图标不再上下移动。\n【封面循环复用】预览封面不足时按 MD3 实际行为循环显示（8 张封面铺 9 格会复用前面的封面），不再留空位。\n【透明封面】封面图不再垫底色，透明背景封面在预览中保持透明。\n【字体预览】预览会加载主题携带的字体文件，书架与阅读页的文字都按主题字体渲染。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.13.1.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.13.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.13.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.13.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.13.0/yuemei-1.13.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.13.1.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.13.1.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.13.1.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.13.1/yuemei-1.13.1.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

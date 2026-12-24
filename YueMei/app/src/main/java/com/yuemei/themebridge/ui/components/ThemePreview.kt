@@ -2,6 +2,7 @@ package com.yuemei.themebridge.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -64,6 +66,7 @@ import com.yuemei.themebridge.model.ModeColors
 import com.yuemei.themebridge.model.ReaderMode
 import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.store.ThemeStore
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -109,6 +112,35 @@ fun rememberAssetImage(store: ThemeStore, themeId: String, assetName: String?): 
         value = decoded?.asImageBitmap()
     }
     return bitmap
+}
+
+/** 预览字体缓存（按文件路径+修改时间）。 */
+private object PreviewFonts {
+    private val cache = android.util.LruCache<String, Typeface>(8)
+
+    fun get(key: String, file: File): Typeface? {
+        cache.get(key)?.let { return it }
+        val typeface = runCatching { Typeface.createFromFile(file) }.getOrNull() ?: return null
+        cache.put(key, typeface)
+        return typeface
+    }
+}
+
+/** 读取主题携带的字体文件并转成 Compose FontFamily（预览用）。 */
+@Composable
+fun rememberThemeFont(store: ThemeStore, themeId: String, fontName: String?): FontFamily? {
+    val file = remember(themeId, fontName) { store.assetFile(themeId, fontName) }
+    val key = remember(file) { file?.let { "${it.absolutePath}:${it.lastModified()}:${it.length()}" } }
+    val family by produceState<FontFamily?>(initialValue = null, key) {
+        if (key == null || file == null) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            runCatching { PreviewFonts.get(key, file)?.let { FontFamily(it) } }.getOrNull()
+        }
+    }
+    return family
 }
 
 private val SAMPLE_TITLES = listOf("山海旧事", "长夜将明", "风从谷底来", "北岛手记", "人间草木", "归途", "夜航船", "南山南", "小镇来信")
@@ -228,9 +260,10 @@ fun BookshelfMock(
     val onVar = mode.onSurfaceVariant.toComposeColor(onBg.copy(alpha = 0.62f))
     val bgImage = rememberAssetImage(store, theme.id, if (dark) theme.assets.bgDark else theme.assets.bgLight)
     val imageAlpha = ((theme.containerBgOpacity ?: 100) / 100f).coerceIn(0f, 1f)
-    val coverNames = if (dark) theme.assets.coverDark.ifEmpty { theme.assets.coverLight } else theme.assets.coverLight.ifEmpty { theme.assets.coverDark }
-    val covers = (0 until (maxRows * 3).coerceIn(3, 9)).map { i -> rememberAssetImage(store, theme.id, coverNames.getOrNull(i)) }
+    val coverNames = (if (dark) theme.assets.coverDark.ifEmpty { theme.assets.coverLight } else theme.assets.coverLight.ifEmpty { theme.assets.coverDark }).take(9)
+    val covers = coverNames.map { name -> rememberAssetImage(store, theme.id, name) }
     val nav = theme.assets.navIcons
+    val fontFamily = rememberThemeFont(store, theme.id, theme.assets.font)
 
     val showBar = showChrome && (md3 == null || md3.showBottomView)
     val showStatus = showChrome && (md3 == null || md3.showStatusBar)
@@ -281,7 +314,7 @@ fun BookshelfMock(
                 Modifier.fillMaxWidth().padding(horizontal = (16 * s).dp, vertical = (2 * s).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("书架", color = onBg, fontSize = (21 * s).sp, fontWeight = FontWeight.Bold)
+                Text("书架", color = onBg, fontSize = (21 * s).sp, fontWeight = FontWeight.Bold, fontFamily = fontFamily)
                 Spacer(Modifier.weight(1f))
                 Icon(Icons.Default.Search, contentDescription = null, tint = onBg.copy(alpha = 0.85f), modifier = Modifier.size((20 * s).dp))
                 Spacer(Modifier.width((14 * s).dp))
@@ -298,7 +331,7 @@ fun BookshelfMock(
             ) {
                 Icon(Icons.Default.Search, contentDescription = null, tint = onVar, modifier = Modifier.size((14 * s).dp))
                 Spacer(Modifier.width((6 * s).dp))
-                Text("搜索书名或作者", color = onVar, fontSize = (11 * s).sp, maxLines = 1)
+                Text("搜索书名或作者", color = onVar, fontSize = (11 * s).sp, fontFamily = fontFamily, maxLines = 1)
             }
             Spacer(Modifier.height((10 * s).dp))
             // 三列书封（5:7 比例，按可用高度决定行数）
@@ -313,12 +346,13 @@ fun BookshelfMock(
                     ) {
                         for (col in 0..2) {
                             val idx = row * 3 + col
-                            val cover = covers.getOrNull(idx)
+                            // 封面不足时按实际行为循环复用（MD3 里封面会轮流出现）
+                            val cover = if (covers.isEmpty()) null else covers[idx % covers.size]
                             Column(Modifier.weight(1f)) {
                                 Box(
                                     Modifier.fillMaxWidth().aspectRatio(coverRatio)
                                         .clip(RoundedCornerShape((4 * s).dp))
-                                        .background(shelf)
+                                        .then(if (cover == null) Modifier.background(shelf) else Modifier)
                                 ) {
                                     if (cover != null) {
                                         Image(
@@ -339,7 +373,8 @@ fun BookshelfMock(
                                         Text(
                                             SAMPLE_TITLES[idx % SAMPLE_TITLES.size], color = Color.White,
                                             fontSize = (10.5f * s).sp, fontWeight = FontWeight.Bold,
-                                            lineHeight = (13 * s).sp, modifier = Modifier.padding((7 * s).dp),
+                                            lineHeight = (13 * s).sp, fontFamily = fontFamily,
+                                            modifier = Modifier.padding((7 * s).dp),
                                         )
                                     }
                                 }
@@ -347,13 +382,14 @@ fun BookshelfMock(
                                     Spacer(Modifier.height((3 * s).dp))
                                     Text(
                                         SAMPLE_TITLES[idx % SAMPLE_TITLES.size], color = onBg, fontSize = (10.5f * s).sp,
-                                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        fontWeight = FontWeight.Medium, fontFamily = fontFamily,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 if (showAuthor) {
                                     Text(
                                         SAMPLE_AUTHORS[idx % SAMPLE_AUTHORS.size], color = onVar, fontSize = (9 * s).sp,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -378,6 +414,7 @@ fun BookshelfMock(
                     onSurfaceVariant = onVar,
                     dark = dark,
                     glassy = bgImage != null || transparentBg || md3.liquidGlass,
+                    fontFamily = fontFamily,
                 )
             } else {
                 GenericBottomBar(
@@ -389,6 +426,7 @@ fun BookshelfMock(
                     barColor = barColor.copy(alpha = if (bgImage != null) 0.9f else 1f),
                     primary = primary,
                     onVar = onVar,
+                    fontFamily = fontFamily,
                 )
             }
         }
@@ -411,6 +449,7 @@ private fun Md3BottomBar(
     onSurfaceVariant: Color,
     dark: Boolean,
     glassy: Boolean,
+    fontFamily: FontFamily?,
 ) {
     val n = dests.size.coerceAtLeast(1)
     val showLabel = style.labelVisibilityMode != "unlabeled"
@@ -439,6 +478,7 @@ private fun Md3BottomBar(
                     showLabel = showLabel && (alwaysLabel || key == selectedKey),
                     s = s, indicatorColor = indicatorColor, primary = primary,
                     onSurface = onSurface, onSurfaceVariant = onSurfaceVariant, floating = true,
+                    fontFamily = fontFamily,
                 )
             }
         }
@@ -454,6 +494,7 @@ private fun Md3BottomBar(
                     showLabel = showLabel && (alwaysLabel || key == selectedKey),
                     s = s, indicatorColor = indicatorColor, primary = primary,
                     onSurface = onSurface, onSurfaceVariant = onSurfaceVariant, floating = false,
+                    fontFamily = fontFamily,
                 )
             }
         }
@@ -472,6 +513,7 @@ private fun RowScope.BarTab(
     onSurface: Color,
     onSurfaceVariant: Color,
     floating: Boolean,
+    fontFamily: FontFamily?,
 ) {
     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
         if (selected) {
@@ -483,29 +525,30 @@ private fun RowScope.BarTab(
                     .background(if (floating) indicatorColor else primary.copy(alpha = 0.14f))
             )
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            val iconSize = (if (floating) 23f else 21f) * s
-            if (icon != null) {
-                Image(
-                    bitmap = icon, contentDescription = null, contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(iconSize.dp),
-                )
-            } else {
-                Icon(
-                    fallbackNavIcon(key), contentDescription = null,
-                    tint = if (selected) onSurface else onSurfaceVariant,
-                    modifier = Modifier.size(iconSize.dp),
-                )
-            }
-            if (showLabel) {
-                Spacer(Modifier.height((1 * s).dp))
-                Text(
-                    NAV_LABELS[key] ?: key, color = if (selected) onSurface else onSurfaceVariant,
-                    fontSize = (9.5f * s).sp,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 1, softWrap = false,
-                )
-            }
+        // 图标始终固定在底栏正中；文字贴着底栏下缘显示，切换选中项时图标不会上下移动
+        val iconSize = (if (floating) 22f else 21f) * s
+        if (icon != null) {
+            Image(
+                bitmap = icon, contentDescription = null, contentScale = ContentScale.Fit,
+                modifier = Modifier.size(iconSize.dp),
+            )
+        } else {
+            Icon(
+                fallbackNavIcon(key), contentDescription = null,
+                tint = if (selected) onSurface else onSurfaceVariant,
+                modifier = Modifier.size(iconSize.dp),
+            )
+        }
+        if (showLabel) {
+            Text(
+                NAV_LABELS[key] ?: key, color = if (selected) onSurface else onSurfaceVariant,
+                fontSize = (9.2f * s).sp,
+                lineHeight = (11 * s).sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                fontFamily = fontFamily,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = (4 * s).dp),
+            )
         }
     }
 }
@@ -521,6 +564,7 @@ private fun GenericBottomBar(
     barColor: Color,
     primary: Color,
     onVar: Color,
+    fontFamily: FontFamily?,
 ) {
     Row(
         modifier.fillMaxWidth().background(barColor)
@@ -554,7 +598,7 @@ private fun GenericBottomBar(
                 Text(
                     NAV_LABELS[key] ?: key, color = tint, fontSize = (9.5f * s).sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1, softWrap = false,
+                    fontFamily = fontFamily, maxLines = 1, softWrap = false,
                 )
             }
         }
@@ -607,6 +651,7 @@ fun ReaderMock(
     val lineHeightSp = fontSize * 1.2f + lineSpacing
     val surface = appMode.surface.toComposeColor(Color(0xFFE8E4DC))
     val primary = appMode.primary.toComposeColor(Color(0xFF6750A4))
+    val fontFamily = rememberThemeFont(store, theme.id, theme.assets.font)
 
     val paras = listOf(
         "傍晚的时候，云层压得很低，远处的山脊像被人用淡墨轻轻描过一遍。他合上书，听见屋檐下的风铃响了两声，又慢慢安静下来。",
@@ -639,9 +684,10 @@ fun ReaderMock(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "第一章  远行", color = headerColor, fontSize = (headerSize * s).sp,
+                            fontFamily = fontFamily,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                         )
-                        Text("21:36", color = headerColor, fontSize = (headerSize * s).sp)
+                        Text("21:36", color = headerColor, fontSize = (headerSize * s).sp, fontFamily = fontFamily)
                     }
                     Spacer(Modifier.height((10 * s).dp))
                 }
@@ -652,6 +698,7 @@ fun ReaderMock(
                         fontSize = (titleSize * s).sp,
                         lineHeight = (titleSize * 1.35f * s).sp,
                         fontWeight = titleWeight,
+                        fontFamily = fontFamily,
                         textAlign = if (titleMode == 1) TextAlign.Center else TextAlign.Start,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -681,6 +728,7 @@ fun ReaderMock(
                         fontSize = (fontSize * s).sp,
                         lineHeight = (lineHeightSp * s).sp,
                         fontWeight = bodyWeight,
+                        fontFamily = fontFamily,
                         letterSpacing = (fontSize * letterSpacingEm * s).sp,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -692,11 +740,11 @@ fun ReaderMock(
                     Modifier.fillMaxWidth().padding(horizontal = ((padL + 4) * s).dp, vertical = (8 * s).dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("12%", color = footerColor, fontSize = (footerSize * s).sp)
+                    Text("12%", color = footerColor, fontSize = (footerSize * s).sp, fontFamily = fontFamily)
                     Spacer(Modifier.weight(1f))
-                    Text("第 3/24 页", color = footerColor, fontSize = (footerSize * s).sp)
+                    Text("第 3/24 页", color = footerColor, fontSize = (footerSize * s).sp, fontFamily = fontFamily)
                     Spacer(Modifier.weight(1f))
-                    Text("21:36", color = footerColor, fontSize = (footerSize * s).sp)
+                    Text("21:36", color = footerColor, fontSize = (footerSize * s).sp, fontFamily = fontFamily)
                 }
             }
         }
