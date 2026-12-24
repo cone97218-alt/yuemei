@@ -334,6 +334,14 @@ object ReedenCodec {
             var paragraphSpacing: Int? = null
             var padLeft: Int? = null
             var padRight: Int? = null
+            var letterSpacing: Float? = null
+            var paragraphIndent: String? = null
+            var titleMode: Int? = null
+            var titleSize: Int? = null
+            var titleSizeRelative: Boolean? = null
+            var titleBold: Boolean? = null
+            var pageAnim: Int? = null
+            var bold: Boolean? = null
             val layoutText = lightSchema.str("layoutConfig")
             if (layoutText != null) {
                 val cfg = parseJson(layoutText.toByteArray()) as? JSONObject
@@ -345,18 +353,61 @@ object ReedenCodec {
                     paragraphSpacing = cfg.floatOrNull("paragraphSpacing")?.roundToInt()?.takeIf { it in 0..40 }
                     padLeft = cfg.floatOrNull("paddingLeft")?.roundToInt()?.takeIf { it in 0..80 }
                     padRight = cfg.floatOrNull("paddingRight")?.roundToInt()?.takeIf { it in 0..80 }
+                    // 字间距：Reeden 是 Flutter 逻辑像素，与 sp 量级一致，限制在 0..3
+                    letterSpacing = cfg.floatOrNull("letterSpacing")?.takeIf { it in 0f..3f }
+                    // 首行缩进：Reeden 用 defaults / double / single / none 这类枚举
+                    paragraphIndent = when (cfg.str("paragraphIndent")?.lowercase()) {
+                        "defaults", "double" -> "　　"
+                        "single" -> "　"
+                        "none" -> ""
+                        else -> null
+                    }
+                    // 标题位置
+                    titleMode = when (cfg.str("titleAlign")?.lowercase()) {
+                        "center" -> 1
+                        "left", "start" -> 0
+                        "hide", "hidden", "none" -> 2
+                        else -> null
+                    }
+                    // 标题字号：Reeden 记的是相对正文的增量，MD3 支持 titleSizeRelative
+                    cfg.floatOrNull("txtTitleFontSizeDiff")?.roundToInt()?.takeIf { it in -6..14 }?.let {
+                        titleSize = it
+                        titleSizeRelative = true
+                    }
+                    cfg.boolOrNull("titleBoldEnabled")?.let { titleBold = it }
+                    // 翻页方式 → MD3 PageAnim（0 覆盖 1 滑动 2 仿真 3 滚动 4 淡入 5 无）
+                    pageAnim = when (cfg.str("turnPageType")?.lowercase()) {
+                        "cover" -> 0
+                        "slide" -> 1
+                        "simulation" -> 2
+                        "scroll" -> 3
+                        "fade" -> 4
+                        "none" -> 5
+                        else -> null
+                    }
+                    // 字重：Reeden 可能写 fontBold（0/1 或字重）或 textFontWeight（100..900）
+                    val weight = cfg.floatOrNull("textFontWeight")?.takeIf { it >= 100f }
+                    val fb = cfg.floatOrNull("fontBold")
+                    bold = when {
+                        weight != null -> weight >= 600f
+                        fb != null && fb <= 1f -> fb >= 1f
+                        fb != null -> fb >= 600f
+                        else -> null
+                    }
                     if (!cfg.str("fontFamily").isNullOrBlank() || !cfg.str("titleFontFamily").isNullOrBlank()) {
                         notes.add("Reeden 主题只记录了字体编号、没有附带字体文件，MD3 里需要手动选择字体")
                     }
-                    if (cfg.str("turnPageType") != null) notes.add("Reeden 的翻页方式（${cfg.str("turnPageType")}）属于排版偏好，未写入阅读样式")
                 }
             }
             reader = ReaderStyle(
                 light = lightMode, dark = darkMode,
                 fontSize = fontSize, lineSpacing = lineSpacing, paragraphSpacing = paragraphSpacing,
                 paddingLeft = padLeft, paddingRight = padRight,
+                letterSpacing = letterSpacing, paragraphIndent = paragraphIndent,
+                titleMode = titleMode, titleSize = titleSize, titleSizeRelative = titleSizeRelative,
+                titleBold = titleBold, pageAnim = pageAnim, bold = bold,
             )
-            notes.add("阅读样式来自 Reeden 的 reader_schema：背景/文字/强调色与字号、行距、段距、左右边距已迁移")
+            notes.add("阅读样式来自 Reeden 的 reader_schema：背景/文字/强调色、字号、行距、段距、边距、字间距、缩进、标题与翻页方式已迁移")
         } else {
             reader = readerFromApp(light, dark, bgLight = bgLight, bgDark = bgDark)
             notes.add("Reeden 主题没有附带 reader_schema 阅读配色，已用应用主题的背景/文字/主色近似生成 MD3 阅读样式")
@@ -369,7 +420,7 @@ object ReedenCodec {
         if (anyV { it.arr("bookshelfCarouselImageUrls")?.length() ?: 0 > 0 }) unmapped.add("书架轮播图")
         if (anyV { it.str("popoverColor") != null || it.str("dialogBackgroundColor") != null || it.floatOrNull("dialogBackgroundBlur") != null }) unmapped.add("弹窗/菜单配色与模糊")
         if (anyV { it.str("inputBackgroundColor") != null || it.str("searchFieldBackgroundColor") != null || it.boolOrNull("searchFieldBorder") == true }) unmapped.add("输入框/搜索框边框")
-        if (anyV { it.str("tabBackgroundColor") != null || it.boolOrNull("tabBorder") == true || it.boolOrNull("switchBorder") == true }) unmapped.add("选项卡/开关边框")
+        if (anyV { it.boolOrNull("tabBorder") == true || it.boolOrNull("switchBorder") == true }) unmapped.add("选项卡/开关边框")
         if (anyV { (it.str("themeEffectType") ?: "none") != "none" }) unmapped.add("主题动态特效")
         if (anyV { (it.str("audiobookSkinId") ?: "follow") != "follow" }) unmapped.add("听书界面皮肤")
         if (anyV { it.str("customSplashId") != null }) unmapped.add("启动图")
@@ -379,6 +430,13 @@ object ReedenCodec {
         if (anyV { (it.floatOrNull("cardShadow") ?: 0f) > 0f } && cardRadius == null) {
             notes.add("Reeden 的卡片阴影在 MD3 自定义配色下无法还原")
         }
+        // 卡片描边：cardBorder=true 时用 borderColor 作描边色（MD3 overrideBaseCardBorder）
+        val cardBorder = anyV { it.boolOrNull("cardBorder") == true }
+        val cardBorderColor = (lightJson?.str("borderColor") ?: darkJson?.str("borderColor"))
+            ?.let { ColorUtils.parse(it) }?.let { ColorUtils.hex(it) }
+        // 应用背景图模糊：Reeden backgroundImageBlur → MD3 bgImageBlurring（单位 dp，限制 0..30）
+        val bgBlur = (lightJson?.floatOrNull("backgroundImageBlur") ?: darkJson?.floatOrNull("backgroundImageBlur"))
+            ?.roundToInt()?.takeIf { it > 0 }?.coerceAtMost(30)
 
         return UnifiedTheme(
             id = id, name = name, author = author, description = description,
@@ -390,6 +448,7 @@ object ReedenCodec {
                 navIcons = nav, coverLight = coverLight, coverDark = coverDark,
             ),
             notes = notes, cardRadius = cardRadius,
+            cardBorder = cardBorder, cardBorderColor = cardBorderColor, bgBlur = bgBlur,
         )
     }
 

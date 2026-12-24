@@ -6,14 +6,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,34 +27,54 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuemei.themebridge.AppViewModel
 import com.yuemei.themebridge.UiState
 import java.io.File
 
-/** 在线更新弹窗：显示最新版本说明，一键下载并调起系统安装器。 */
+/** 在线更新弹窗：显示最新版本说明，应用内下载（带进度），下载完自动调起安装器。 */
 @Composable
 fun UpdateDialog(state: UiState, currentVersion: String, vm: AppViewModel) {
     val info = state.updateInfo ?: return
     val context = LocalContext.current
     AlertDialog(
-        onDismissRequest = { vm.dismissUpdateDialog() },
+        onDismissRequest = { if (!state.updateDownloading) vm.dismissUpdateDialog() },
         icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
         title = { Text("发现新版本 v${info.versionName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "当前版本 v$currentVersion  →  最新版本 v${info.versionName}",
+                    "当前 v$currentVersion  →  最新 v${info.versionName}",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (info.notes.isNotBlank()) {
-                    Text(info.notes, fontSize = 13.sp, lineHeight = 19.sp)
+                    Column(
+                        Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(info.notes, fontSize = 13.sp, lineHeight = 19.sp)
+                    }
+                }
+                if (state.updateDownloading) {
+                    val p = state.updateProgress
+                    if (p > 0f) {
+                        LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+                        Text(
+                            "正在下载 ${(p * 100).toInt()}% · ${formatSize(state.updateBytes)}",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            "正在下载… ${formatSize(state.updateBytes)}",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 if (state.updateError != null) NoteCard(state.updateError, isWarning = true)
-                if (state.updateApkPath != null) {
-                    NoteCard("安装包已下载完成：${File(state.updateApkPath).name}（${formatSize(File(state.updateApkPath).length())}），点「安装更新」即可")
+                if (state.updateApkPath != null && !state.updateDownloading) {
+                    NoteCard("安装包已下载完成（${formatSize(File(state.updateApkPath).length())}），正在打开安装界面；如果没弹出，点「安装更新」")
                 }
                 Text(
                     "更新包托管在 GitHub：github.com/${AppViewModel.REPO}",
@@ -58,14 +84,17 @@ fun UpdateDialog(state: UiState, currentVersion: String, vm: AppViewModel) {
         },
         confirmButton = {
             if (state.updateApkPath != null) {
-                Button(onClick = { vm.installUpdate(context) }) { Text("安装更新", fontWeight = FontWeight.Bold) }
+                Button(onClick = { vm.installUpdate(context) }) { BtnText("安装更新") }
             } else {
                 Button(onClick = { vm.downloadUpdate() }, enabled = !state.updateDownloading) {
                     if (state.updateDownloading) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp), strokeWidth = 2.dp,
+                            color = LocalContentColor.current,
+                        )
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text(if (state.updateDownloading) "正在下载…" else "下载更新")
+                    BtnText(if (state.updateDownloading) "正在下载…" else "下载并安装")
                 }
             }
         },

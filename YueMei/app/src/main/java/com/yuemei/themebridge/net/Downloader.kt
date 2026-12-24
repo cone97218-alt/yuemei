@@ -12,7 +12,15 @@ object Downloader {
     private const val UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 
-    fun download(url: String, destDir: File): File {
+    /**
+     * 下载到 [destDir]。
+     * @param onProgress 已下载字节数与总字节数（总长度未知时为 -1），在 IO 线程回调
+     */
+    fun download(
+        url: String,
+        destDir: File,
+        onProgress: ((Long, Long) -> Unit)? = null,
+    ): File {
         destDir.mkdirs()
         var current = URL(url)
         var redirects = 0
@@ -20,10 +28,15 @@ object Downloader {
         while (true) {
             conn = (current.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
-                readTimeout = 30000
+                readTimeout = 60000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "*/*")
+                setRequestProperty("Cache-Control", "no-cache")
+                // GitHub Contents API 需要 raw 媒体类型才会直接返回文件字节
+                if (current.host == "api.github.com") {
+                    setRequestProperty("Accept", "application/vnd.github.raw")
+                }
             }
             val code = conn.responseCode
             if (code in 300..399) {
@@ -35,7 +48,7 @@ object Downloader {
             }
             if (code !in 200..299) {
                 conn.disconnect()
-                throw IllegalStateException("下载失败：服务器返回 HTTP $code（可能被拦截、需要登录或链接已失效）")
+                throw IllegalStateException("服务器返回 HTTP $code")
             }
             break
         }
@@ -43,19 +56,26 @@ object Downloader {
         val contentType = c.contentType.orEmpty()
         val disposition = c.getHeaderField("Content-Disposition").orEmpty()
         val fileName = fileNameFrom(disposition, current.path, contentType)
+        val total = c.contentLengthLong
         val out = File(destDir, fileName)
         try {
             c.inputStream.use { input ->
                 FileOutputStream(out).use { output ->
-                    val buf = ByteArray(32 * 1024)
-                    var total = 0L
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    var lastReport = 0L
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
-                        total += n
-                        if (total > MAX_BYTES) throw IllegalStateException("文件超过 128MB，已停止下载")
+                        done += n
+                        if (done > MAX_BYTES) throw IllegalStateException("文件超过 128MB，已停止下载")
                         output.write(buf, 0, n)
+                        if (onProgress != null && done - lastReport >= 96 * 1024) {
+                            lastReport = done
+                            onProgress(done, total)
+                        }
                     }
+                    onProgress?.invoke(done, total)
                 }
             }
         } finally {
@@ -63,9 +83,16 @@ object Downloader {
         }
         if (out.length() == 0L) {
             out.delete()
-            throw IllegalStateException("下载失败：文件为空")
+            throw IllegalStateException("下载到的文件是空的")
         }
         return out
+    }
+
+    /** 是否是 ZIP 容器（APK 也是 ZIP）：用来识别「镜像返回了错误页而不是安装包」。 */
+    fun isZip(file: File): Boolean {
+        val b = ByteArray(2)
+        val n = runCatching { file.inputStream().use { it.read(b) } }.getOrDefault(0)
+        return n >= 2 && b[0] == 'P'.code.toByte() && b[1] == 'K'.code.toByte()
     }
 
     private fun fileNameFrom(disposition: String, path: String, contentType: String): String {

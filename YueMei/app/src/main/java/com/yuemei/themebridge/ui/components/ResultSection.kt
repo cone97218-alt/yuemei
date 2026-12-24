@@ -3,6 +3,9 @@ package com.yuemei.themebridge.ui.components
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -82,6 +89,23 @@ fun openExternalLink(context: Context, link: InboxLink) {
 @Composable
 fun ResultSection(outcome: ConversionOutcome, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    var pendingSave by remember { mutableStateOf<GeneratedFile?>(null) }
+    // 用系统「保存到…」对话框存到下载目录（不需要存储权限），存完就能在 MD3 的主题管理里选到
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val file = pendingSave
+        pendingSave = null
+        if (uri != null && file != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out -> out.write(File(file.path).readBytes()) }
+                    ?: error("无法写入目标文件")
+            }.onSuccess {
+                Toast.makeText(context, "已保存：${file.name}", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "保存失败：${it.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (file in outcome.files) {
             Surface(
@@ -108,6 +132,15 @@ fun ResultSection(outcome: ConversionOutcome, modifier: Modifier = Modifier) {
                     }
                     Spacer(Modifier.width(8.dp))
                     TonalButton(
+                        text = "保存",
+                        onClick = {
+                            pendingSave = file
+                            saveLauncher.launch(file.name)
+                        },
+                        height = 38.dp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    GhostButton(
                         text = "分享",
                         onClick = { shareGeneratedFile(context, file) },
                         icon = Icons.Default.Share,

@@ -61,10 +61,24 @@ data class ReaderStyle(
     val bold: Boolean? = null,
     val paddingLeft: Int? = null,
     val paddingRight: Int? = null,
+    /** 字间距（Reeden layoutConfig.letterSpacing）。 */
+    val letterSpacing: Float? = null,
+    /** 段首缩进字符串（MD3 paragraphIndent，如 "　　"）。 */
+    val paragraphIndent: String? = null,
+    /** 章节标题位置：0 居左 / 1 居中 / 2 隐藏（MD3 titleMode）。 */
+    val titleMode: Int? = null,
+    /** 标题字号：titleSizeRelative 为 true 时是相对正文的偏移，否则是绝对 sp（MD3 titleSize）。 */
+    val titleSize: Int? = null,
+    val titleSizeRelative: Boolean? = null,
+    val titleBold: Boolean? = null,
+    /** 翻页动画（MD3 PageAnim：0 覆盖 1 滑动 2 仿真 3 滚动 4 淡入 5 无）。 */
+    val pageAnim: Int? = null,
 ) {
     fun isEmpty(): Boolean =
         light == ReaderMode() && dark == ReaderMode() && fontSize == null && lineSpacing == null &&
-            paragraphSpacing == null && bold == null && paddingLeft == null && paddingRight == null
+            paragraphSpacing == null && bold == null && paddingLeft == null && paddingRight == null &&
+            letterSpacing == null && paragraphIndent == null && titleMode == null && titleSize == null &&
+            titleSizeRelative == null && titleBold == null && pageAnim == null
 }
 
 /** 主题携带的图片/字体资源，值为主题目录内的文件名。 */
@@ -104,6 +118,14 @@ data class UnifiedTheme(
     val notes: List<String> = emptyList(),
     /** 卡片圆角（dp），来自 Reeden cardRadius；null 表示不覆盖 MD3 默认圆角。 */
     val cardRadius: Float? = null,
+    /** 卡片描边：Reeden cardBorder / MD3 overrideBaseCardBorder。 */
+    val cardBorder: Boolean = false,
+    /** 卡片描边颜色；null 时用 outline。 */
+    val cardBorderColor: String? = null,
+    /** 应用背景图模糊半径（Reeden backgroundImageBlur / MD3 bgImageBlurring）。 */
+    val bgBlur: Int? = null,
+    /** 容器背景图不透明度 0..100（MD3 appColumnBackgroundOpacity）。 */
+    val containerBgOpacity: Int? = null,
 )
 
 /** 转换产物。 */

@@ -55,13 +55,13 @@ import com.yuemei.themebridge.ui.components.ResultSection
 import com.yuemei.themebridge.ui.components.SectionHeader
 import com.yuemei.themebridge.ui.components.SegmentedControl
 import com.yuemei.themebridge.ui.components.SourceBadge
+import com.yuemei.themebridge.ui.components.TonalButton
 import com.yuemei.themebridge.ui.components.paletteOf
 
 /** 导入 MD3 的简短步骤（主题详情与转换页共用）。 */
 val MD3_STEPS = listOf(
-    "点转换结果里的「分享」，把 MD3主题包.zip 存到手机",
-    "MD3 →「我的」→ 主题设置 → 主题管理 → 导入主题，选中该 zip",
-    "阅读样式包：打开一本书 → 阅读页 → 样式 → 导入",
+    "配色 / 阅读样式：直接点上面的「一键导入」发送到 MD3，在 MD3 里确认即可",
+    "完整主题包（背景图、毛玻璃、封面、底栏图标）：点结果里的「保存」存到手机，再到 MD3 →「我的」→ 主题设置 → 主题管理 → 导入主题",
     "自定义配色需要 Android 12 及以上",
 )
 
@@ -173,9 +173,31 @@ fun ThemeDetailScreen(
                 )
             }
 
+            // 直接发送到 MD3：不用先存文件
+            SectionHeader("发送到 MD3")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                TonalButton(
+                    text = "一键导入配色",
+                    onClick = { vm.importColorsToMd3(theme) },
+                    modifier = Modifier.weight(1f),
+                    height = 42.dp,
+                )
+                TonalButton(
+                    text = "一键导入阅读样式",
+                    onClick = { vm.importReadStyleToMd3(theme) },
+                    enabled = theme.reader?.isEmpty() == false,
+                    modifier = Modifier.weight(1f),
+                    height = 42.dp,
+                )
+            }
+            Caption("通过 MD3 的导入链接直接送达，不用先存文件；完整主题包仍需「转 MD3」后导入")
+
             if (state.outcome != null && state.outcomeThemeName == theme.name) {
                 SectionHeader("转换结果 · ${state.outcomeTarget?.short ?: ""}")
                 ResultSection(state.outcome!!)
+                if (state.outcomeTarget != null) {
+                    HintLine("转换结果已存入主题库，可在主题库里继续预览、再次转换或发送到 MD3")
+                }
             }
 
             // 主题信息

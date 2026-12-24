@@ -16,6 +16,7 @@ import com.yuemei.themebridge.model.LinkKind
 import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.net.Downloader
 import com.yuemei.themebridge.net.LinkParser
+import com.yuemei.themebridge.net.Md3Handoff
 import com.yuemei.themebridge.net.UpdateChecker
 import com.yuemei.themebridge.store.ThemeRepository
 import java.io.File
@@ -41,6 +42,9 @@ data class UiState(
     val updateDownloading: Boolean = false,
     val updateError: String? = null,
     val updateApkPath: String? = null,
+    /** 下载进度 0..1（0 表示总长度未知）。 */
+    val updateProgress: Float = 0f,
+    val updateBytes: Long = 0L,
 )
 
 class AppViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -60,6 +64,9 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val updatesDir: File = File(app.getExternalFilesDir(null) ?: app.filesDir, "updates")
+
+    /** 已跳到「安装未知应用」授权页，回到 App 后自动继续安装。 */
+    private var pendingInstall = false
 
     val currentVersionName: String
     val currentVersionCode: Int
@@ -202,15 +209,22 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 转换并把产物存进主题库（转换结果直接出现在主题库里，可再次转换 / 发送到 MD3）。 */
     fun convert(theme: UnifiedTheme, target: AppKind, includeReader: Boolean) {
         viewModelScope.launch {
             _state.update { it.copy(busy = "正在转换为 ${target.short} 主题…") }
             try {
-                val outcome = withContext(Dispatchers.IO) { repo.convert(theme, target, includeReader) }
+                val (outcome, saved) = withContext(Dispatchers.IO) { repo.convertAndSave(theme, target, includeReader) }
+                val list = withContext(Dispatchers.IO) { repo.themes() }
+                val msg = when {
+                    outcome.files.isEmpty() -> "没有生成文件"
+                    saved != null -> "转换完成，已存入主题库「${saved.name}」"
+                    else -> "转换完成，生成 ${outcome.files.size} 个文件"
+                }
                 _state.update {
                     it.copy(
-                        busy = null, outcome = outcome, outcomeThemeName = theme.name, outcomeTarget = target,
-                        message = if (outcome.files.isEmpty()) "没有生成文件" else "转换完成，生成 ${outcome.files.size} 个文件",
+                        busy = null, themes = list, outcome = outcome, outcomeThemeName = theme.name, outcomeTarget = target,
+                        message = msg,
                     )
                 }
             } catch (e: Exception) {
@@ -220,6 +234,31 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun clearOutcome() = _state.update { it.copy(outcome = null, outcomeTarget = null) }
+
+    // ---------------------------------------------------------------- 一键发送到 MD3
+
+    /** 通过 legado://import/theme 把日/夜「主题配色」直接送进 MD3，不用先存文件。 */
+    fun importColorsToMd3(theme: UnifiedTheme) {
+        viewModelScope.launch {
+            when (val r = withContext(Dispatchers.IO) { Md3Handoff.importColors(app, theme) }) {
+                is Md3Handoff.Result.Ok -> toast("已发送到 MD3 主题配色，在 MD3 里点确定即可导入")
+                is Md3Handoff.Result.Failed -> toast(r.message)
+            }
+        }
+    }
+
+    /** 通过 legado://import/readConfig 把阅读样式（含背景图）直接送进 MD3。 */
+    fun importReadStyleToMd3(theme: UnifiedTheme) {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) {
+                Md3Handoff.importReadStyle(app, theme, repo.store.assetSource(theme.id))
+            }
+            when (r) {
+                is Md3Handoff.Result.Ok -> toast("已发送到 MD3 阅读样式，在 MD3 里确认导入即可")
+                is Md3Handoff.Result.Failed -> toast(r.message)
+            }
+        }
+    }
 
     // ---------------------------------------------------------------- 内置测试样例
 
@@ -281,18 +320,31 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun dismissUpdateDialog() = _state.update { it.copy(updateDialog = false) }
 
-    /** 下载 update.json 里给出的 APK（多个镜像地址依次尝试）。 */
+    /** 下载 update.json 里给出的 APK（多个镜像依次尝试），下载完成后自动调起安装器。 */
     fun downloadUpdate() {
         val info = _state.value.updateInfo ?: return
         if (_state.value.updateDownloading) return
         viewModelScope.launch {
-            _state.update { it.copy(updateDownloading = true, updateError = null) }
+            _state.update {
+                it.copy(updateDownloading = true, updateError = null, updateProgress = 0f, updateBytes = 0L, updateApkPath = null)
+            }
             var lastError: Exception? = null
             for (url in info.apkUrls) {
                 try {
                     val target = withContext(Dispatchers.IO) {
                         updatesDir.mkdirs()
-                        val downloaded = Downloader.download(url, updatesDir)
+                        val downloaded = Downloader.download(url, updatesDir) { done, total ->
+                            _state.update { st ->
+                                st.copy(
+                                    updateBytes = done,
+                                    updateProgress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                                )
+                            }
+                        }
+                        if (!Downloader.isZip(downloaded)) {
+                            downloaded.delete()
+                            throw IllegalStateException("下载到的不是安装包（镜像可能返回了错误页）")
+                        }
                         val dest = File(updatesDir, "yuemei-${info.versionName.ifBlank { "latest" }}.apk")
                         if (dest.exists()) dest.delete()
                         if (downloaded.absolutePath != dest.absolutePath) {
@@ -306,9 +358,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     _state.update {
                         it.copy(
                             updateDownloading = false, updateApkPath = target.absolutePath, updateError = null,
-                            message = "新版本已下载完成，点「安装更新」即可",
+                            updateProgress = 1f, message = "新版本已下载完成，正在打开安装器…",
                         )
                     }
+                    autoInstall()
                     return@launch
                 } catch (e: Exception) {
                     lastError = e
@@ -323,7 +376,45 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 调起系统安装器安装已下载的 APK；未授予「安装未知应用」时先跳到授权页。 */
+    /**
+     * 下载完成后自动安装：已允许「安装未知应用」就直接调起系统安装器；
+     * 没允许就跳到授权页，回来时 [onActivityResume] 会自动继续安装。
+     */
+    private fun autoInstall() {
+        val path = _state.value.updateApkPath ?: return
+        val file = File(path)
+        if (!file.isFile) {
+            toast("安装包不存在，请重新下载")
+            return
+        }
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            pendingInstall = true
+            _state.update { it.copy(updateError = "下载完成。请打开「允许安装未知应用」，返回后会自动弹出安装界面") }
+            runCatching {
+                app.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }.onFailure { toast("请到系统设置 → 应用 → 阅美 → 安装未知应用 里允许") }
+            return
+        }
+        pendingInstall = false
+        launchInstaller(file)
+    }
+
+    /** 回到 App 时调用：如果之前在等「安装未知应用」授权，授权完成后自动打开安装器。 */
+    fun onActivityResume() {
+        if (!pendingInstall) return
+        val path = _state.value.updateApkPath ?: return
+        val file = File(path)
+        if (file.isFile && app.packageManager.canRequestPackageInstalls()) {
+            pendingInstall = false
+            _state.update { it.copy(updateError = null) }
+            launchInstaller(file)
+        }
+    }
+
+    /** 调起系统安装器。 */
     fun installUpdate(context: Context) {
         val path = _state.value.updateApkPath
         if (path.isNullOrBlank() || !File(path).isFile) {
@@ -331,22 +422,27 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             return
         }
         if (!context.packageManager.canRequestPackageInstalls()) {
+            pendingInstall = true
             runCatching {
                 context.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
-            toast("请先允许「阅美」安装未知应用，返回后再点一次安装")
+            toast("请允许「阅美」安装未知应用，返回后会自动打开安装界面")
             return
         }
+        launchInstaller(File(path))
+    }
+
+    private fun launchInstaller(file: File) {
         runCatching {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            app.startActivity(intent)
         }.onFailure { toast("调起安装器失败：" + (it.message ?: "未知错误")) }
     }
 }

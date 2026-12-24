@@ -178,6 +178,12 @@ object Md3Codec {
         val cardRadius = if (root.boolOrNull("overrideBaseCardCornerRadius") == true) {
             root.floatOrNull("baseCardCornerRadius")?.takeIf { it > 0f && it <= 40f }
         } else null
+        val cardBorder = root.boolOrNull("overrideBaseCardBorder") == true
+        val cardBorderColor = if (cardBorder) {
+            colorFromJson(root, "baseCardBorderColor")?.takeIf { it != 0 }?.let { ColorUtils.hex(it) }
+        } else null
+        val bgBlur = root.intOrNull("bgImageBlurring")?.takeIf { it > 0 }
+        val containerBgOpacity = root.intOrNull("appColumnBackgroundOpacity")?.takeIf { it in 0..99 }
 
         return UnifiedTheme(
             id = id,
@@ -195,6 +201,10 @@ object Md3Codec {
             ),
             notes = notes,
             cardRadius = cardRadius,
+            cardBorder = cardBorder,
+            cardBorderColor = cardBorderColor,
+            bgBlur = bgBlur,
+            containerBgOpacity = containerBgOpacity,
         )
     }
 
@@ -300,6 +310,13 @@ object Md3Codec {
             bold = (root.intOrNull("textBold") ?: 500) >= 600,
             paddingLeft = root.intOrNull("paddingLeft"),
             paddingRight = root.intOrNull("paddingRight"),
+            letterSpacing = root.floatOrNull("letterSpacing"),
+            paragraphIndent = root.str("paragraphIndent"),
+            titleMode = root.intOrNull("titleMode"),
+            titleSize = root.intOrNull("titleSize"),
+            titleSizeRelative = root.boolOrNull("titleSizeRelative"),
+            titleBold = root.intOrNull("titleBold")?.let { it >= 600 },
+            pageAnim = root.intOrNull("pageAnim")?.takeIf { it > 0 },
         )
 
         fun modeColors(m: ReaderMode): ModeColors {

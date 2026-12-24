@@ -77,10 +77,11 @@ object ThemeEncoder {
         o.put("containerOpacity", 100)
         o.put("overrideBaseCardCornerRadius", theme.cardRadius != null)
         o.put("baseCardCornerRadius", theme.cardRadius ?: 16f)
-        o.put("overrideBaseCardBorder", false)
+        // 卡片描边：Reeden cardBorder + borderColor → MD3 卡片描边开关与颜色
+        o.put("overrideBaseCardBorder", theme.cardBorder)
         o.put("baseCardBorderWidth", 1f)
-        o.put("baseCardBorderColor", 0)
-        o.put("baseCardBorderColorNight", 0)
+        o.put("baseCardBorderColor", if (theme.cardBorder) color(theme.cardBorderColor ?: l.outline) else 0)
+        o.put("baseCardBorderColorNight", if (theme.cardBorder) color(theme.cardBorderColor ?: d.outline) else 0)
         o.put("disableSplicedColumnGroupCornerRadius", false)
         o.put("enableItemDivider", l.divider != null)
         o.put("itemDividerWidth", 1f)
@@ -133,14 +134,16 @@ object ThemeEncoder {
         o.put("useHyperOs4Components", false)
         o.put("bgImageLight", JSONObject.NULL)
         o.put("bgImageDark", JSONObject.NULL)
-        o.put("bgImageBlurring", 0)
-        o.put("bgImageNBlurring", 0)
+        o.put("bgImageBlurring", theme.bgBlur ?: 0)
+        o.put("bgImageNBlurring", theme.bgBlur ?: 0)
         o.put("largeContainerBackgroundImageLight", JSONObject.NULL)
         o.put("largeContainerBackgroundImageDark", JSONObject.NULL)
         o.put("itemBackgroundImageLight", JSONObject.NULL)
         o.put("itemBackgroundImageDark", JSONObject.NULL)
-        o.put("enableContainerBackgroundImage", false)
-        o.put("appColumnBackgroundOpacity", 100)
+        // 卡片背景图（container.large.*）：必须打开 enableContainerBackgroundImage 才会显示
+        val hasContainerBg = theme.assets.panelLight != null || theme.assets.panelDark != null
+        o.put("enableContainerBackgroundImage", hasContainerBg)
+        o.put("appColumnBackgroundOpacity", (theme.containerBgOpacity ?: 100).coerceIn(0, 100))
         o.put("glassCardBackgroundOpacity", 100)
         o.put("appFontPath", JSONObject.NULL)
         o.put("selectedCoverAlbumId", JSONObject.NULL)
@@ -295,6 +298,15 @@ object ThemeEncoder {
         o.put("textBold", if (reader.bold == true) 700 else 500)
         o.put("paddingLeft", reader.paddingLeft ?: 16)
         o.put("paddingRight", reader.paddingRight ?: 16)
+        reader.letterSpacing?.let { o.put("letterSpacing", it) }
+        reader.paragraphIndent?.let { o.put("paragraphIndent", it) }
+        reader.titleMode?.let { o.put("titleMode", it) }
+        reader.titleSize?.let {
+            o.put("titleSize", it)
+            o.put("titleSizeRelative", reader.titleSizeRelative ?: (it < 8))
+        }
+        reader.titleBold?.let { o.put("titleBold", if (it) 700 else 500) }
+        reader.pageAnim?.let { o.put("pageAnim", it) }
         o.put("bgAlpha", l.bgAlpha.coerceIn(0, 100))
         // 状态栏图标：白天背景是亮色则用暗色图标；夜间背景是暗色则用亮色图标
         o.put("darkStatusIcon", !ColorUtils.isDark(color(lightBg)))
@@ -373,6 +385,9 @@ object ThemeEncoder {
         bgRef: String?,
         cardBgRef: String?,
         readerSchemaId: String?,
+        cardRadius: Float?,
+        cardBorder: Boolean,
+        bgBlur: Int?,
     ): JSONObject {
         val o = JSONObject()
         o.put("enabled", true)
@@ -398,7 +413,9 @@ object ThemeEncoder {
         o.put("readerColorSchemaId", readerSchemaId ?: "")
         o.put("cardShadow", 0)
         o.put("cardBackgroundBlur", 0.0)
-        o.put("cardBorder", true)
+        o.put("cardBorder", cardBorder)
+        if (cardRadius != null) o.put("cardRadius", cardRadius.toDouble())
+        if (bgBlur != null && bgBlur > 0) o.put("backgroundImageBlur", bgBlur.toDouble())
         o.put("searchFieldBorder", false)
         o.put("switchBorder", false)
         o.put("tabBorder", false)
@@ -470,8 +487,8 @@ object ThemeEncoder {
 
         val root = JSONObject()
         root.put("name", theme.name)
-        root.put("light", reedenColors(theme.light, lightBgRef, lightCardRef, lightReaderId))
-        root.put("dark", reedenColors(theme.dark, darkBgRef, darkCardRef, darkReaderId))
+        root.put("light", reedenColors(theme.light, lightBgRef, lightCardRef, lightReaderId, theme.cardRadius, theme.cardBorder, theme.bgBlur))
+        root.put("dark", reedenColors(theme.dark, darkBgRef, darkCardRef, darkReaderId, theme.cardRadius, theme.cardBorder, theme.bgBlur))
         entries["theme.json"] = root.toString(2).toByteArray(Charsets.UTF_8)
         val zip = ZipUtils.zip(entries)
         // Reeden .red 包 = 4 字节魔数 "RED4" + zip

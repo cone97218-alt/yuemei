@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuemei.themebridge.ui.components.UpdateDialog
-import com.yuemei.themebridge.ui.screens.ConvertScreen
 import com.yuemei.themebridge.ui.screens.InboxScreen
 import com.yuemei.themebridge.ui.screens.LibraryScreen
 import com.yuemei.themebridge.ui.screens.ThemeDetailScreen
@@ -78,6 +76,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从「安装未知应用」授权页回来时自动继续安装更新
+        vm.onActivityResume()
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -161,16 +165,10 @@ private fun AppRoot(vm: AppViewModel) {
                         store = vm.repo.store,
                         onOpenTheme = { detailId = it.id; vm.clearOutcome() },
                         onToggleFavorite = { vm.toggleFavorite(it) },
-                        onGoImport = { tab = 2 },
+                        onGoImport = { tab = 1 },
                         hasUpdate = state.updateInfo != null,
                         updateChecking = state.updateChecking,
                         onCheckUpdate = { vm.openUpdateDialog() },
-                    )
-                    1 -> ConvertScreen(
-                        state = state,
-                        store = vm.repo.store,
-                        vm = vm,
-                        onGoImport = { tab = 2 },
                     )
                     else -> InboxScreen(state = state, vm = vm)
                 }
@@ -209,7 +207,6 @@ private data class NavItem(val label: String, val icon: ImageVector)
 
 private val NAV_ITEMS = listOf(
     NavItem("主题库", Icons.Default.Home),
-    NavItem("转换", Icons.Default.Refresh),
     NavItem("导入", Icons.Default.AddCircle),
 )
 

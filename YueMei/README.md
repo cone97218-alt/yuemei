@@ -72,8 +72,15 @@ MD3 导出会固定写 `appTheme="12"`（Custom 自定义配色）、`themeMode=
   | `dividerColor` | `enableItemDivider=true` + `itemDividerColor` | |
   | `inputBackgroundColor` / `searchFieldBackgroundColor` | `bookInfoInputColor` | |
   | `cardRadius` | `overrideBaseCardCornerRadius=true` + `baseCardCornerRadius` | 0–40 之间才采用 |
+  | `cardBorder` + `borderColor` | `overrideBaseCardBorder=true` + `baseCardBorderColor` / `...Night` | 卡片描边 |
+  | `backgroundImageBlur` | `bgImageBlurring` / `bgImageNBlurring` | 应用背景图模糊（0–30） |
+  | `layoutConfig.letterSpacing` | 阅读样式 `letterSpacing` | |
+  | `layoutConfig.paragraphIndent` | 阅读样式 `paragraphIndent` | defaults/double→"　　"、single→"　"、none→"" |
+  | `layoutConfig.titleAlign` / `txtTitleFontSizeDiff` / `titleBoldEnabled` | `titleMode` / `titleSize`+`titleSizeRelative` / `titleBold` | 标题位置、相对字号、粗细 |
+  | `layoutConfig.turnPageType` | `pageAnim` | simulation→2、cover→0、slide→1、scroll→3、fade→4、none→5 |
+  | `layoutConfig.textFontWeight` / `fontBold` | `textBold` | ≥600 视为粗体 |
   | `backgroundImage` + `light|dark/theme_bg.img` | `background.light` / `background.dark` 资源 | 字段为 null 才视为无图 |
-  | `cardBackgroundImage` + `light|dark/card_bg.img` | `container.large.light/dark` | 卡片背景图 |
+  | `cardBackgroundImage` + `light|dark/card_bg.img` | `container.large.light/dark` + `enableContainerBackgroundImage=true` | 卡片背景图（不开开关不显示） |
   | `coverGalleryId` + `cover_gallery/<id>/` | `coverAlbums` | 按文件名数字序（1、2、10），跳过 json |
   | `navbarPackId` + `navbar_pack/<id>/<tab>_normal|_selected` | `navigation.*`（10 个键） | bookshelf→bookshelf、home→explore、feature→rss、settings→my；SVG 跳过并提示；MD3「首页」无对应图标 |
   | `readerColorSchemaId` + `reader_schema/<id>/schema.json` | MD3 阅读样式包 `readConfig.json` | `backgroundColor→bgStr`、`textColor→textColor`、`primaryColor→textAccentColor`、`bg.img→bgType=2`、`backgroundImageOpacity→bgAlpha`、`layoutConfig.fontSize→textSize`、`lineSpacing→lineSpacingExtra`、`paragraphSpacing→paragraphSpacing`、`paddingLeft/Right` |
