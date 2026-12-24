@@ -88,6 +88,22 @@ object Downloader {
         return out
     }
 
+    /**
+     * 把刚下载的文件放到最终位置 [dest]。
+     * 注意：下载文件名与目标名相同时（例如 yuemei-1.4.0.apk 下成 yuemei-1.4.0.apk），
+     * 两者是同一个文件，绝不能先删 dest 再判断是否要改名，否则会把刚下好的包删掉。
+     */
+    fun place(downloaded: File, dest: File): File {
+        if (downloaded.absolutePath == dest.absolutePath) return dest
+        dest.parentFile?.mkdirs()
+        if (dest.exists()) dest.delete()
+        if (!downloaded.renameTo(dest)) {
+            downloaded.copyTo(dest, overwrite = true)
+            downloaded.delete()
+        }
+        return dest
+    }
+
     /** 是否是 ZIP 容器（APK 也是 ZIP）：用来识别「镜像返回了错误页而不是安装包」。 */
     fun isZip(file: File): Boolean {
         val b = ByteArray(2)

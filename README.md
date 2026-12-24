@@ -2,7 +2,7 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.4.0，约 9.3 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.4.1，约 9.3 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - 样例主题：[samples/](samples/)
@@ -52,8 +52,9 @@ App 主题库右上角有一个刷新按钮：
 └─ update.json             在线更新清单
 ```
 
-## 当前版本要点（v1.4.0）
+## 当前版本要点（v1.4.1）
 
+- v1.4.1：修复更新下载后文件被误删（同名时先删目标再跳过改名）导致「已下载完成（0 B）」且无法安装的问题，并加回归测试。
 - v1.4.0：修复更新下载/安装（内部目录 + ClipData 授权 + 安装器兜底 + 弹窗内/系统 Toast 报错）；去掉假导入的「一键导入配色」，保留真正可用的「一键导入阅读样式」并新增「打开 MD3」；ARC 导出改为单文件 `_ARC主题配色.json`（日+夜自动切换）；阅读样式包支持打包字体；MD3 containerOpacity 往返。
 - v1.3.0：更新改为应用内下载（带进度）+ 自动调起安装器（含未知来源授权后自动继续）；APK 源增加 GitHub API 直链与 Release 附件；转换结果自动存入主题库；去掉「转换」页（底部只剩「主题库 / 导入」）；新增「发送到 MD3」一键导入配色与阅读样式（legado://import 链接 + 本机临时服务），结果卡片新增「保存」；Reeden 映射补全卡片描边、卡片背景图启用、背景模糊、阅读排版扩展字段。
 - v1.2.0 界面重做：中性底色 + 白色卡片 + 悬浮胶囊底栏；说明文字收进可展开卡片；按钮文字统一单行不换行。

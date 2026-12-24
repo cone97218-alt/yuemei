@@ -11,6 +11,7 @@ import com.yuemei.themebridge.format.ZipUtils
 import com.yuemei.themebridge.format.b64Encode
 import com.yuemei.themebridge.format.parseJson
 import com.yuemei.themebridge.model.AppKind
+import com.yuemei.themebridge.net.Downloader
 import com.yuemei.themebridge.net.LocalShareServer
 import org.json.JSONArray
 import org.json.JSONObject
@@ -793,6 +794,25 @@ class ConversionTest {
         val back = ThemeDecoder.decode("style.zip", zip, mem2.ctx).single()
         assertNotNull(back.assets.font)
         assertTrue(mem2.assets[back.assets.font]!!.contentEquals(fontBytes))
+    }
+
+    @Test
+    fun downloaderPlace_keepsFileWhenNamesMatch_andMovesOtherwise() {
+        val dir = tmp.newFolder("upd")
+        // 回归：下载文件名与目标名相同（yuemei-1.4.0.apk）时，之前会先删 dest 再判断是否改名，把刚下好的包删成 0 字节
+        val same = java.io.File(dir, "yuemei-1.4.0.apk")
+        same.writeBytes(ByteArray(1024) { 1 })
+        val placedSame = Downloader.place(same, java.io.File(dir, "yuemei-1.4.0.apk"))
+        assertTrue(placedSame.isFile)
+        assertEquals(1024L, placedSame.length())
+        // 不同名：移动到目标名并覆盖旧文件
+        val other = java.io.File(dir, "download.bin")
+        other.writeBytes(ByteArray(2048) { 2 })
+        val dest = java.io.File(dir, "yuemei-1.5.0.apk")
+        dest.writeBytes(ByteArray(10))
+        val placed = Downloader.place(other, dest)
+        assertEquals(2048L, placed.length())
+        assertTrue(!other.exists())
     }
 
     @Test

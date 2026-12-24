@@ -344,12 +344,9 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                             throw IllegalStateException("下载到的不是安装包（镜像可能返回了错误页）")
                         }
                         val dest = File(updatesDir, "yuemei-${info.versionName.ifBlank { "latest" }}.apk")
-                        if (dest.exists()) dest.delete()
-                        if (downloaded.absolutePath != dest.absolutePath) {
-                            if (!downloaded.renameTo(dest)) {
-                                downloaded.copyTo(dest, overwrite = true)
-                                downloaded.delete()
-                            }
+                        Downloader.place(downloaded, dest)
+                        if (!dest.isFile || dest.length() == 0L) {
+                            throw IllegalStateException("安装包保存失败")
                         }
                         dest
                     }
