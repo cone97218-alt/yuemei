@@ -1,14 +1,14 @@
 {
-  "versionCode": 15,
-  "versionName": "1.10.0",
+  "versionCode": 16,
+  "versionName": "1.10.1",
   "publishedAt": "2026-12-24",
-  "notes": "【转换简化】删除普通转换，只保留 Orange 同源转换引擎：主题详情只显示「转换」与目标软件按钮（自动隐藏与来源相同的格式），ARC 模式/配色/进度条/保留高亮/导出字体/密码收进「选项」，支持转换前「检查」。\n【预览重做】书架与阅读预览按 360dp 手机等比缩放绘制：书架含状态栏、顶栏、三列书封（优先用主题封面图）与底栏图标（优先用主题自带图标）；阅读预览按主题排版渲染字号、行距、段距、缩进、边距、标题对齐/字号/颜色、页眉页脚与背景图透明度。\n【主题库多选】长按主题卡片进入多选：可全选、批量收藏/取消收藏、批量删除（带确认）；返回键退出多选。\n【精简】删除模板工坊与内置样例；高亮规则工具文案改为「选文件 / 附排版包」。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.10.0.apk",
+  "notes": "【修复更新下载完没反应】PackageInstaller 会话提交后，系统会回传「待用户确认」状态并附一个确认界面的 Intent，必须由 App 自己把它拉起来；之前漏了这一步导致下载完成后没有任何反应。现在收到后立即打开系统安装确认界面。\n【双重兜底】会话方式异常、或 6 秒内没有任何系统回调时，自动改用 FileProvider 方式打开安装器；弹窗提示「没弹出安装界面就点安装更新」。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.10.1.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.10.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.10.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.10.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.10.0/yuemei-1.10.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.10.1.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.10.1.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.10.1.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.10.1/yuemei-1.10.1.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

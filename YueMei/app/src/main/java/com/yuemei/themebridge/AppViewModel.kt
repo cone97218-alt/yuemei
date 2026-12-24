@@ -181,6 +181,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** 已跳到「安装未知应用」授权页，回到 App 后自动继续安装。 */
     private var pendingInstall = false
 
+    /** 最近一次收到安装状态回调的时间（elapsedRealtime），用于判断会话安装是否毫无回音。 */
+    @Volatile
+    private var lastInstallEventAt = 0L
+
     val currentVersionName: String
     val currentVersionCode: Int
 
@@ -1134,17 +1138,25 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 安装安装包：首选系统 PackageInstaller 会话（由系统自己读取安装包，不依赖 content:// 授权，
-     * 各厂商 ROM 兼容性最好）；会话方式失败时退回 FileProvider + ACTION_VIEW 传统方式。
+     * 安装安装包：先用系统 PackageInstaller 会话（系统自己读取安装包，不依赖 content:// 授权）；
+     * 会话失败或 6 秒内没有任何回音时，自动退回 FileProvider + ACTION_VIEW 传统方式。
      */
     private fun launchInstaller(file: File) {
         viewModelScope.launch {
+            _state.update { it.copy(updateError = null, message = "正在打开安装界面…") }
+            val startedAt = android.os.SystemClock.elapsedRealtime()
             val err = withContext(Dispatchers.IO) { runCatching { installWithSession(file) }.exceptionOrNull() }
-            if (err == null) {
-                _state.update { it.copy(updateError = null) }
+            if (err != null) {
+                launchInstallerLegacy(file)
                 return@launch
             }
-            launchInstallerLegacy(file)
+            // 等系统回传状态（正常会立刻回 PENDING_USER_ACTION）
+            var waited = 0
+            while (waited < 6000 && lastInstallEventAt < startedAt) {
+                kotlinx.coroutines.delay(150)
+                waited += 150
+            }
+            if (lastInstallEventAt < startedAt) launchInstallerLegacy(file)
         }
     }
 
@@ -1177,6 +1189,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun handleInstallStatus(status: Int, message: String?) {
+        lastInstallEventAt = android.os.SystemClock.elapsedRealtime()
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION && message == InstallResultReceiver.NO_UI_MARK) {
+            // 系统没把确认界面拉起来，改走传统方式
+            _state.value.updateApkPath?.let { p -> File(p).takeIf { it.isFile }?.let { launchInstallerLegacy(it) } }
+            return
+        }
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 _state.update { it.copy(updateError = null, message = "请在系统弹窗中确认安装") }
@@ -1265,7 +1283,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val first = runCatching { app.startActivity(view) }
-        if (first.isSuccess) return
+        if (first.isSuccess) {
+            _state.update { it.copy(updateError = null, message = "已打开系统安装界面") }
+            return
+        }
         val legacy = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
             data = uri
             clipData = ClipData.newRawUri("apk", uri)

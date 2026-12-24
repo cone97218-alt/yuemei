@@ -76,7 +76,7 @@ fun UpdateDialog(state: UiState, currentVersion: String, vm: AppViewModel) {
                 if (state.updateApkPath != null && !state.updateDownloading) {
                     val size = if (state.updateApkSize > 0L) state.updateApkSize else File(state.updateApkPath).length()
                     NoteCard(
-                        "已下载（${formatSize(size)}）" + if (state.updateError == null) "，正在安装…" else ""
+                        "已下载（${formatSize(size)}）" + if (state.updateError == null) " · 没弹出安装界面就点「安装更新」" else ""
                     )
                     TextButton(onClick = { vm.saveUpdateApkToDownloads() }) { Text("另存到下载目录") }
                 }
