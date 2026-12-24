@@ -418,8 +418,13 @@ object ReedenCodec {
         fun anyV(pred: (JSONObject) -> Boolean) = variants.any(pred)
         val unmapped = ArrayList<String>()
         if (anyV { it.arr("bookshelfCarouselImageUrls")?.length() ?: 0 > 0 }) unmapped.add("书架轮播图")
-        if (anyV { it.str("popoverColor") != null || it.str("dialogBackgroundColor") != null || it.floatOrNull("dialogBackgroundBlur") != null }) unmapped.add("弹窗/菜单配色与模糊")
-        if (anyV { it.str("inputBackgroundColor") != null || it.str("searchFieldBackgroundColor") != null || it.boolOrNull("searchFieldBorder") == true }) unmapped.add("输入框/搜索框边框")
+        if (anyV {
+                it.str("popoverColor") != null || it.str("dialogBackgroundColor") != null ||
+                    it.floatOrNull("dialogBackgroundBlur") != null || it.floatOrNull("popoverBackgroundBlur") != null
+            }
+        ) unmapped.add("弹窗/菜单配色与模糊")
+        if (anyV { it.str("inputBorderColor") != null || it.boolOrNull("searchFieldBorder") == true }) unmapped.add("输入框/搜索框边框")
+        if (anyV { (it.floatOrNull("cardBackgroundBlur") ?: 0f) > 0f }) unmapped.add("卡片背景模糊")
         if (anyV { it.boolOrNull("tabBorder") == true || it.boolOrNull("switchBorder") == true }) unmapped.add("选项卡/开关边框")
         if (anyV { (it.str("themeEffectType") ?: "none") != "none" }) unmapped.add("主题动态特效")
         if (anyV { (it.str("audiobookSkinId") ?: "follow") != "follow" }) unmapped.add("听书界面皮肤")

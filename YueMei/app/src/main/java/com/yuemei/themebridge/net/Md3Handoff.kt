@@ -4,25 +4,21 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.yuemei.themebridge.format.AssetSource
-import com.yuemei.themebridge.format.ColorUtils
 import com.yuemei.themebridge.format.ThemeEncoder
-import com.yuemei.themebridge.model.ModeColors
 import com.yuemei.themebridge.model.UnifiedTheme
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
- * 通过 MD3 支持的导入链接，把主题直接送进 MD3（不用先存文件）：
+ * 和 MD3（开源阅读 MD3 版）打交道的便捷入口。
  *
- * - `legado://import/theme?src=<url>`：导入「主题配色」。MD3 拉取 URL 后按 ARC 风格的
- *   `ThemeConfigStore.Config`（themeName / isNightTheme / primaryColor / accentColor /
- *   backgroundColor / bottomBackground / backgroundImgPath / backgroundImgBlur）解析，日/夜两套一起送去。
- * - `legado://import/readConfig?src=<url>`：导入「阅读样式」。MD3 拉取字节后交给
- *   ReadStyleGateway.importOrReplaceStyle，支持 readConfig.json + 背景图的 zip。
+ * MD3 能接收的「链接导入」只有 `legado://import/{path}?src={url}` 这一套（OnLineImportActivity）：
+ * - `/readConfig`：把字节交给 ReadStyleGateway.importOrReplaceStyle，支持 readConfig.json + 背景图（+字体）的 zip，
+ *   导入后直接出现在阅读页的主题列表里 —— 这条是真正可用的，本工具用它「一键导入阅读样式」。
+ * - `/theme`：导入的是 ARC 遗留的 ThemeConfigStore.Config 配色列表（MD3 里没有界面入口），
+ *   导入后看不到也改不了当前主题，属于「假导入」，所以本工具不再提供这个入口。
+ * - 完整主题包（manifest.json + 背景图 + 毛玻璃 + 封面 + 底栏图标）只能走 MD3「主题管理 → 导入主题」选文件，
+ *   MD3 没有对应的链接入口；本工具的做法是把 zip 存到手机（结果卡片的「保存」），再给出导入步骤。
  *
  * MD3 只能从 URL 拉取，所以用 127.0.0.1 的临时本地服务（[LocalShareServer]）提供文件。
- * 完整主题包（背景图 / 毛玻璃 / 封面 / 底栏图标 / 阅读样式）不在 MD3 的链接导入范围内，
- * 仍需要「转 MD3」后在 MD3 的主题管理里选文件导入。
  */
 object Md3Handoff {
 
@@ -31,37 +27,10 @@ object Md3Handoff {
         data class Failed(val message: String) : Result()
     }
 
-    private fun hex(v: String?): String? = ColorUtils.parse(v)?.let { ColorUtils.hex(it) }
+    /** MD3 的包名（HapeLee/legado-with-MD3，applicationId = io.legato.kazusa）。 */
+    private val MD3_PACKAGES = listOf("io.legato.kazusa", "io.legato.kazusa.debug")
 
-    /** 生成 MD3「主题配色」用的日/夜两套 Config JSON（与 ARC 主题配色 JSON 同构）。 */
-    fun colorsJson(theme: UnifiedTheme): ByteArray {
-        val arr = JSONArray()
-        fun one(mode: ModeColors, night: Boolean) {
-            val o = JSONObject()
-            o.put("themeName", theme.name + if (night) " 夜间" else "")
-            o.put("isNightTheme", night)
-            o.put("primaryColor", hex(mode.primary) ?: "#FF6750A4")
-            o.put("accentColor", hex(mode.secondary) ?: hex(mode.primary) ?: "#FF6750A4")
-            o.put("backgroundColor", hex(mode.background) ?: "#FFFEF7FF")
-            o.put("bottomBackground", hex(mode.bottomBar) ?: hex(mode.surface) ?: "#FFEEEBE3")
-            o.put("backgroundImgPath", JSONObject.NULL)
-            o.put("backgroundImgBlur", 0)
-            arr.put(o)
-        }
-        one(theme.light, false)
-        one(theme.dark, true)
-        return arr.toString(2).toByteArray(Charsets.UTF_8)
-    }
-
-    /** 一键导入「主题配色」到 MD3。 */
-    fun importColors(context: Context, theme: UnifiedTheme): Result {
-        val session = LocalShareServer.serve(
-            listOf(LocalShareServer.Entry("colors.json", colorsJson(theme), "application/json"))
-        )
-        return launch(context, "legado://import/theme?src=${session.baseUrl}/colors.json", "主题配色")
-    }
-
-    /** 一键导入「阅读样式」到 MD3（readConfig.json + 背景图 zip）。 */
+    /** 一键导入「阅读样式」到 MD3（readConfig.json + 背景图 + 字体 zip）。 */
     fun importReadStyle(context: Context, theme: UnifiedTheme, assets: AssetSource): Result {
         val zip = ThemeEncoder.md3ReadStyleZip(theme, assets)
             ?: return Result.Failed("这个主题没有阅读样式")
@@ -69,6 +38,16 @@ object Md3Handoff {
             listOf(LocalShareServer.Entry("readstyle.zip", zip, "application/zip"))
         )
         return launch(context, "legado://import/readConfig?src=${session.baseUrl}/readstyle.zip", "阅读样式")
+    }
+
+    /** 尝试打开 MD3（没装则返回 false）。 */
+    fun openMd3(context: Context): Boolean {
+        for (pkg in MD3_PACKAGES) {
+            val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
+        }
+        return false
     }
 
     private fun launch(context: Context, link: String, what: String): Result = try {

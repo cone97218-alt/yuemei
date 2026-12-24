@@ -11,10 +11,7 @@ import com.yuemei.themebridge.format.ZipUtils
 import com.yuemei.themebridge.format.b64Encode
 import com.yuemei.themebridge.format.parseJson
 import com.yuemei.themebridge.model.AppKind
-import com.yuemei.themebridge.model.ModeColors
-import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.net.LocalShareServer
-import com.yuemei.themebridge.net.Md3Handoff
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -412,7 +409,16 @@ class ConversionTest {
         // 导出回 ARC
         val out = ThemeEncoder.convert(themes[0], AppKind.ARC, mem.source, tmp.newFolder("arcout"), true)
         assertEquals(3, out.files.size)
-        val lightZip = out.files.first { it.name.contains("日间") }
+        // 单文件主题配色：日间 + 夜间两套在同一个 JSON 里（ARC 按系统日夜自动切换）
+        val colorsFile = out.files.first { it.name.endsWith("_ARC主题配色.json") }
+        val colorsArr = parseJson(java.io.File(colorsFile.path).readBytes()) as JSONArray
+        assertEquals(2, colorsArr.length())
+        assertEquals("日间A", colorsArr.getJSONObject(0).getString("themeName"))
+        assertEquals(false, colorsArr.getJSONObject(0).getBoolean("isNightTheme"))
+        assertEquals("日间A", colorsArr.getJSONObject(1).getString("themeName"))
+        assertEquals(true, colorsArr.getJSONObject(1).getBoolean("isNightTheme"))
+        assertTrue(ColorUtils.isDark(ColorUtils.parse(colorsArr.getJSONObject(1).getString("backgroundColor"))!!))
+        val lightZip = out.files.first { it.name.endsWith("_ARC日间包.zip") }
         val entries = ZipUtils.unzip(java.io.File(lightZip.path).readBytes())
         val pkg = parseJson(entries.getValue("theme.json")) as JSONObject
         assertEquals("日间A", pkg.getString("name"))
@@ -421,7 +427,7 @@ class ConversionTest {
         assertEquals("#FFF5F5F5", cfg.getString("backgroundColor"))
         assertEquals("#FF795548", cfg.getString("primaryColor"))
         assertEquals("#FFEEEEEE", cfg.getString("bottomBackground"))
-        val nightZip = out.files.first { it.name.contains("夜间") }
+        val nightZip = out.files.first { it.name.endsWith("_ARC夜间包.zip") }
         val nightPkg = parseJson(ZipUtils.unzip(java.io.File(nightZip.path).readBytes()).getValue("theme.json")) as JSONObject
         assertTrue(nightPkg.getBoolean("isNightTheme"))
         assertTrue(ColorUtils.isDark(ColorUtils.parse(nightPkg.getJSONObject("config").getString("backgroundColor"))!!))
@@ -767,41 +773,26 @@ class ConversionTest {
     }
 
     @Test
-    fun md3Handoff_colorsJson_matchesMd3ThemeConfigFormat() {
-        val theme = UnifiedTheme(
-            id = "t1", name = "测试",
-            light = ModeColors(
-                primary = "#FF4E7A5B", secondary = "#FFD97757", background = "#FFF3F7EE",
-                bottomBar = "#FFE3EDDD", surface = "#FFFAFFF7", onBackground = "#FF2F3A2E",
-            ),
-            dark = ModeColors(
-                primary = "#FF8FD6BF", secondary = "#FFF0A070", background = "#FF1C1917",
-                bottomBar = "#FF292524", surface = "#FF312E2B", onBackground = "#FFFAF9F6",
-            ),
-        )
-        val arr = parseJson(Md3Handoff.colorsJson(theme)) as JSONArray
-        assertEquals(2, arr.length())
-        val day = arr.getJSONObject(0)
-        assertEquals("测试", day.getString("themeName"))
-        assertEquals(false, day.getBoolean("isNightTheme"))
-        assertEquals("#FF4E7A5B", day.getString("primaryColor"))
-        assertEquals("#FFD97757", day.getString("accentColor"))
-        assertEquals("#FFF3F7EE", day.getString("backgroundColor"))
-        assertEquals("#FFE3EDDD", day.getString("bottomBackground"))
-        assertTrue(day.isNull("backgroundImgPath"))
-        assertEquals(0, day.getInt("backgroundImgBlur"))
-        val night = arr.getJSONObject(1)
-        assertEquals("测试 夜间", night.getString("themeName"))
-        assertTrue(night.getBoolean("isNightTheme"))
-        assertEquals("#FF1C1917", night.getString("backgroundColor"))
-        // MD3 用 toColorInt() 校验颜色：必须是 #RRGGBB 或 #AARRGGBB
-        val hex = Regex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            for (k in listOf("primaryColor", "accentColor", "backgroundColor", "bottomBackground")) {
-                assertTrue("$k=${o.getString(k)}", hex.matches(o.getString(k)))
-            }
-        }
+    fun readStylePackage_carriesThemeFont() {
+        val mem = Mem()
+        val t = ThemeDecoder.decode("青苹果.zip", arcZip(), mem.ctx).single()
+        val fontBytes = byteArrayOf(0, 1, 0, 0, 0x54, 0x54, 0x46, 0x41, 9, 9, 9)
+        mem.assets["font.ttf"] = fontBytes
+        val withFont = t.copy(assets = t.assets.copy(font = "font.ttf"))
+        val zip = ThemeEncoder.md3ReadStyleZip(withFont, mem.source)!!
+        val entries = ZipUtils.unzip(zip)
+        val rc = parseJson(entries.getValue("readConfig.json")) as JSONObject
+        val fontName = rc.getString("textFont")
+        assertTrue(fontName.endsWith(".ttf"))
+        assertTrue(entries.containsKey(fontName))
+        assertTrue(entries.getValue(fontName).contentEquals(fontBytes))
+        assertEquals(fontName, rc.getString("titleFont"))
+
+        // 回读：阅读样式包里的字体应被识别成主题字体
+        val mem2 = Mem()
+        val back = ThemeDecoder.decode("style.zip", zip, mem2.ctx).single()
+        assertNotNull(back.assets.font)
+        assertTrue(mem2.assets[back.assets.font]!!.contentEquals(fontBytes))
     }
 
     @Test

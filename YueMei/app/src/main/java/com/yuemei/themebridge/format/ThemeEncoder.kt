@@ -74,7 +74,7 @@ object ThemeEncoder {
         o.put("bookInfoFollowCoverColor", true)
         o.put("bookInfoBackgroundBlur", "on")
         o.put("bookInfoAuthorSearchFallback", false)
-        o.put("containerOpacity", 100)
+        o.put("containerOpacity", (theme.containerOpacity ?: 100).coerceIn(0, 100))
         o.put("overrideBaseCardCornerRadius", theme.cardRadius != null)
         o.put("baseCardCornerRadius", theme.cardRadius ?: 16f)
         // 卡片描边：Reeden cardBorder + borderColor → MD3 卡片描边开关与颜色
@@ -307,6 +307,15 @@ object ThemeEncoder {
         }
         reader.titleBold?.let { o.put("titleBold", if (it) 700 else 500) }
         reader.pageAnim?.let { o.put("pageAnim", it) }
+        // 主题自带字体文件时一并放进阅读样式包，readConfig 的 textFont/titleFont 指向包内文件名
+        theme.assets.font?.let { asset ->
+            assets.load(asset)?.let { fontBytes ->
+                val fontName = "font_${safeName(theme.name)}${extOf(asset)}"
+                entries[fontName] = fontBytes
+                o.put("textFont", fontName)
+                o.put("titleFont", fontName)
+            }
+        }
         o.put("bgAlpha", l.bgAlpha.coerceIn(0, 100))
         // 状态栏图标：白天背景是亮色则用暗色图标；夜间背景是暗色则用亮色图标
         o.put("darkStatusIcon", !ColorUtils.isDark(color(lightBg)))
@@ -534,13 +543,18 @@ object ThemeEncoder {
                 if (theme.assets.navIcons.isEmpty()) notes.add("原主题没有导航图标，底栏使用 MD3 默认图标")
             }
             AppKind.ARC -> {
-                val light = arcPackage(theme, theme.light, false, assets)
-                emit("${base}_ARC日间.zip", light, "application/zip", "阅读 ARC 日间主题包")
-                emit("${base}_ARC夜间.zip", arcPackage(theme, theme.dark, true, assets), "application/zip", "阅读 ARC 夜间主题包")
-                val arr = JSONArray().put(arcConfig(theme, theme.light, false, assets, HashMap())).put(arcConfig(theme, theme.dark, true, assets, HashMap()))
-                emit("${base}_ARC配色.json", arr.toString(2).toByteArray(Charsets.UTF_8), "application/json", "阅读 ARC 配色 JSON（不含图片）")
-                notes.add("ARC 主题包分日间/夜间两个 zip，分别导入；配色 JSON 可直接粘贴到 ARC 的导入框")
-                notes.add("MD3 的导航图标、封面图集在 ARC 中没有对应项，未迁移")
+                // 单个 JSON 同时含日间 + 夜间两套配色，ARC 按系统日夜自动切换
+                val arr = JSONArray()
+                    .put(arcConfig(theme, theme.light, false, assets, HashMap()))
+                    .put(arcConfig(theme, theme.dark, true, assets, HashMap()))
+                emit(
+                    "${base}_ARC主题配色.json", arr.toString(2).toByteArray(Charsets.UTF_8), "application/json",
+                    "ARC 主题配色（日+夜，单文件，跟随系统切换）",
+                )
+                emit("${base}_ARC日间包.zip", arcPackage(theme, theme.light, false, assets), "application/zip", "ARC 日间主题包（含背景图/字体）")
+                emit("${base}_ARC夜间包.zip", arcPackage(theme, theme.dark, true, assets), "application/zip", "ARC 夜间主题包（含背景图/字体）")
+                notes.add("主题配色 JSON 一个文件就含日间 + 夜间，ARC 按系统日夜自动切换；需要背景图/字体时再导入日间包、夜间包（ARC 的主题包一个包只能单模式）")
+                notes.add("ARC 没有封面图集、底栏图标，未迁移")
             }
             AppKind.REEDEN -> {
                 emit("${base}_Reeden.red", reedenRed(theme, assets), "application/octet-stream", "Reeden 主题包 (.red)")

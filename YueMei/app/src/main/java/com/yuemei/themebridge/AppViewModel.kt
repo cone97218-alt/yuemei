@@ -1,10 +1,12 @@
 package com.yuemei.themebridge
 
 import android.app.Application
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
@@ -63,7 +65,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    private val updatesDir: File = File(app.getExternalFilesDir(null) ?: app.filesDir, "updates")
+    // 更新包放应用内部目录（files/updates），比外部目录更稳，FileProvider 也已映射
+    private val updatesDir: File = File(app.filesDir, "updates")
 
     /** 已跳到「安装未知应用」授权页，回到 App 后自动继续安装。 */
     private var pendingInstall = false
@@ -237,27 +240,22 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- 一键发送到 MD3
 
-    /** 通过 legado://import/theme 把日/夜「主题配色」直接送进 MD3，不用先存文件。 */
-    fun importColorsToMd3(theme: UnifiedTheme) {
-        viewModelScope.launch {
-            when (val r = withContext(Dispatchers.IO) { Md3Handoff.importColors(app, theme) }) {
-                is Md3Handoff.Result.Ok -> toast("已发送到 MD3 主题配色，在 MD3 里点确定即可导入")
-                is Md3Handoff.Result.Failed -> toast(r.message)
-            }
-        }
-    }
-
-    /** 通过 legado://import/readConfig 把阅读样式（含背景图）直接送进 MD3。 */
+    /** 通过 legado://import/readConfig 把阅读样式（含背景图、字体）直接送进 MD3 的阅读主题列表。 */
     fun importReadStyleToMd3(theme: UnifiedTheme) {
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) {
                 Md3Handoff.importReadStyle(app, theme, repo.store.assetSource(theme.id))
             }
             when (r) {
-                is Md3Handoff.Result.Ok -> toast("已发送到 MD3 阅读样式，在 MD3 里确认导入即可")
+                is Md3Handoff.Result.Ok -> toast("已发送到 MD3，导入后到阅读页 →「主题」列表里就能看到")
                 is Md3Handoff.Result.Failed -> toast(r.message)
             }
         }
+    }
+
+    /** 打开 MD3（没装会提示）。 */
+    fun openMd3() {
+        if (!Md3Handoff.openMd3(app)) toast("没有找到 MD3 版阅读（包名 io.legato.kazusa），请确认已安装")
     }
 
     // ---------------------------------------------------------------- 内置测试样例
@@ -390,12 +388,13 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!app.packageManager.canRequestPackageInstalls()) {
             pendingInstall = true
             _state.update { it.copy(updateError = "下载完成。请打开「允许安装未知应用」，返回后会自动弹出安装界面") }
+            sysToast("请允许「阅美」安装未知应用，返回后自动安装")
             runCatching {
                 app.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-            }.onFailure { toast("请到系统设置 → 应用 → 阅美 → 安装未知应用 里允许") }
+            }.onFailure { sysToast("请到系统设置 → 应用 → 阅美 → 安装未知应用 里允许") }
             return
         }
         pendingInstall = false
@@ -435,14 +434,44 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         launchInstaller(File(path))
     }
 
+    /**
+     * 调起系统安装器。用 FileProvider 的 content:// 地址 + 读权限；带上 clipData 让各厂商 ROM 都能授予权限，
+     * 并准备 ACTION_INSTALL_PACKAGE 兜底。失败时把原因写进弹窗并弹系统 Toast（Toast 在弹窗之上可见）。
+     */
     private fun launchInstaller(file: File) {
-        runCatching {
-            val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            app.startActivity(intent)
-        }.onFailure { toast("调起安装器失败：" + (it.message ?: "未知错误")) }
+        val uri = try {
+            FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+        } catch (e: Exception) {
+            reportInstallError("找不到安装包的访问路径：${e.message ?: "FileProvider 未配置"}")
+            return
+        }
+        val view = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            clipData = ClipData.newRawUri("apk", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val first = runCatching { app.startActivity(view) }
+        if (first.isSuccess) return
+        val legacy = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            data = uri
+            clipData = ClipData.newRawUri("apk", uri)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, app.packageName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val second = runCatching { app.startActivity(legacy) }
+        if (second.isFailure) {
+            reportInstallError("调起系统安装器失败：" + (second.exceptionOrNull()?.message ?: first.exceptionOrNull()?.message ?: "未知错误"))
+        }
+    }
+
+    private fun reportInstallError(msg: String) {
+        _state.update { it.copy(updateError = msg + "。可点「浏览器打开」手动下载安装") }
+        sysToast(msg)
+    }
+
+    /** 系统 Toast：在弹窗之上也可见（Snackbar 会被弹窗挡住）。 */
+    private fun sysToast(msg: String) {
+        runCatching { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
     }
 }

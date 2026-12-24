@@ -184,6 +184,7 @@ object Md3Codec {
         } else null
         val bgBlur = root.intOrNull("bgImageBlurring")?.takeIf { it > 0 }
         val containerBgOpacity = root.intOrNull("appColumnBackgroundOpacity")?.takeIf { it in 0..99 }
+        val containerOpacity = root.intOrNull("containerOpacity")?.takeIf { it in 0..99 }
 
         return UnifiedTheme(
             id = id,
@@ -205,6 +206,7 @@ object Md3Codec {
             cardBorderColor = cardBorderColor,
             bgBlur = bgBlur,
             containerBgOpacity = containerBgOpacity,
+            containerOpacity = containerOpacity,
         )
     }
 
@@ -335,11 +337,21 @@ object Md3Codec {
         }
         val (l, d) = ColorUtils.complete(modeColors(light), modeColors(dark))
         notes.add("这是 MD3 阅读样式包（只管正文页），已同时用阅读配色生成应用界面配色")
+        // 阅读样式包里可以带字体文件（readConfig.textFont / titleFont 指向包内文件名）
+        var font: String? = null
+        val fontName = root.str("textFont")?.takeIf { it.isNotBlank() }
+        if (fontName != null) {
+            val bytes = assets[fontName] ?: assets.entries.firstOrNull { it.key.endsWith("/$fontName") }?.value
+            if (bytes != null) {
+                val ext = fontName.substringAfterLast('.', "").takeIf { it.isNotEmpty() }?.let { ".$it" } ?: ".ttf"
+                font = sink.save("font", bytes, ext)
+            }
+        }
         return UnifiedTheme(
             id = id, name = name, source = AppKind.MD3, sourceFormat = "MD3 阅读样式包",
             createdAt = ctx.now(), updatedAt = ctx.now(),
             light = l, dark = d, reader = reader,
-            assets = ThemeAssets(bgLight = reader.light.bgImage, bgDark = reader.dark.bgImage),
+            assets = ThemeAssets(bgLight = reader.light.bgImage, bgDark = reader.dark.bgImage, font = font),
             notes = notes,
         )
     }

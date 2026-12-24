@@ -72,6 +72,7 @@ MD3 导出会固定写 `appTheme="12"`（Custom 自定义配色）、`themeMode=
   | `dividerColor` | `enableItemDivider=true` + `itemDividerColor` | |
   | `inputBackgroundColor` / `searchFieldBackgroundColor` | `bookInfoInputColor` | |
   | `cardRadius` | `overrideBaseCardCornerRadius=true` + `baseCardCornerRadius` | 0–40 之间才采用 |
+  | （MD3 → MD3） | `containerOpacity`、`bgImageBlurring`、`overrideBaseCardBorder`、`appColumnBackgroundOpacity` 往返保留 | |
   | `cardBorder` + `borderColor` | `overrideBaseCardBorder=true` + `baseCardBorderColor` / `...Night` | 卡片描边 |
   | `backgroundImageBlur` | `bgImageBlurring` / `bgImageNBlurring` | 应用背景图模糊（0–30） |
   | `layoutConfig.letterSpacing` | 阅读样式 `letterSpacing` | |

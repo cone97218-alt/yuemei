@@ -126,6 +126,8 @@ data class UnifiedTheme(
     val bgBlur: Int? = null,
     /** 容器背景图不透明度 0..100（MD3 appColumnBackgroundOpacity）。 */
     val containerBgOpacity: Int? = null,
+    /** 卡片容器不透明度 0..100（MD3 containerOpacity）。 */
+    val containerOpacity: Int? = null,
 )
 
 /** 转换产物。 */
