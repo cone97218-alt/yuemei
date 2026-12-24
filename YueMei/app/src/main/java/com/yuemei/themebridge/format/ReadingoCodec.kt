@@ -38,8 +38,8 @@ object ReadingoCodec {
     private const val SOURCE_SHARE = "Readingo 主题包 (.rgshare2)"
     private const val SOURCE_ZIP = "Readingo 主题包 (.rgshare / .zip)"
 
-    /** Readingo 底栏文件名前缀 → MD3 导航位（统计在 MD3 没有对应位）。 */
-    private val TAB_MAP = mapOf("shelf" to "bookshelf", "library" to "explore", "my" to "my")
+    /** Readingo 四个底栏槽位（书架/书库/统计/我的）→ MD3 导航位（shelf=书架首页，library=发现/书库，statistic=探索/记录）。 */
+    private val TAB_MAP = mapOf("shelf" to "bookshelf", "library" to "explore", "my" to "my", "mine" to "my")
 
     fun isShare2(bytes: ByteArray): Boolean =
         bytes.size > 13 && SHARE2.indices.all { bytes[it] == SHARE2[it] }
@@ -67,7 +67,7 @@ object ReadingoCodec {
         val nonce = b64Decode(enc.str("nonce")) ?: throw UnsupportedThemeException("Readingo 分享包缺少 nonce")
         val pwdProtected = enc.boolOrNull("passwordProtected") == true
         val secret = if (pwdProtected) {
-            password?.takeIf { it.isNotEmpty() } ?: throw UnsupportedThemeException("这个 Readingo 主题包有密码保护，需要密码才能导入")
+            password?.takeIf { it.isNotEmpty() } ?: throw PasswordRequiredException("这个 Readingo 主题包有密码保护，请输入密码后再导入")
         } else BUILTIN_KEY
         val key = hkdfSha256(secret.toByteArray(Charsets.UTF_8), salt, HKDF_INFO.toByteArray(Charsets.UTF_8), 32)
         return try {
@@ -77,6 +77,43 @@ object ReadingoCodec {
         } catch (e: Exception) {
             throw UnsupportedThemeException(if (pwdProtected) "Readingo 主题包密码不正确" else "Readingo 主题包解密失败")
         }
+    }
+
+    /** 加密为 `.rgshare2`（默认用 Readingo 内置分享密钥；指定 [password] 则生成密码保护包）。 */
+    fun encryptShare2(payload: ByteArray, password: String? = null): ByteArray {
+        val secureRandom = java.security.SecureRandom()
+        val salt = ByteArray(32).also { secureRandom.nextBytes(it) }
+        val nonce = ByteArray(12).also { secureRandom.nextBytes(it) }
+        val pwdProtected = !password.isNullOrEmpty()
+        val secret = if (pwdProtected) password!! else BUILTIN_KEY
+        val key = hkdfSha256(secret.toByteArray(Charsets.UTF_8), salt, HKDF_INFO.toByteArray(Charsets.UTF_8), 32)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+        val encrypted = cipher.doFinal(payload)
+        val meta = JSONObject().apply {
+            put("encryption", JSONObject().apply {
+                put("algorithm", "AES.GCM")
+                put("keyDerivation", if (pwdProtected) "password-v1" else "builtin-v1")
+                put("nonce", b64Encode(nonce))
+                put("passwordProtected", pwdProtected)
+                put("salt", b64Encode(salt))
+            })
+            put("format", "rgshare2")
+            put("payload", JSONObject().put("originalExtension", "rgshare"))
+            put("shareType", "theme")
+            put("version", 1)
+        }
+        val metaBytes = meta.toString().toByteArray(Charsets.UTF_8)
+        val out = ByteArrayOutputStream()
+        out.write(SHARE2)
+        out.write(1)
+        out.write((metaBytes.size ushr 24) and 0xFF)
+        out.write((metaBytes.size ushr 16) and 0xFF)
+        out.write((metaBytes.size ushr 8) and 0xFF)
+        out.write(metaBytes.size and 0xFF)
+        out.write(metaBytes)
+        out.write(encrypted)
+        return out.toByteArray()
     }
 
     private fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
@@ -130,7 +167,14 @@ object ReadingoCodec {
         fun modeColors(key: String, isNight: Boolean): ModeColors {
             val c = ext?.obj(key)?.obj("colors")
             val idx = if (isNight) intArrayOf(6, 8, 14, 16, 20, 22, 24, 26, 28, 30) else intArrayOf(5, 7, 13, 15, 19, 21, 23, 25, 27, 29)
-            fun legacy(i: Int): String? = legacyColors?.str(idx[i].toString())?.let { argbFromRgba(it) }
+            fun legacy(i: Int): String? {
+                val raw = legacyColors?.opt(idx[i].toString())
+                return when (raw) {
+                    is Number -> ColorUtils.hex(raw.toInt())
+                    is String -> argbFromRgba(raw) ?: ColorUtils.normalize(raw)
+                    else -> null
+                }
+            }
             fun col(field: String, i: Int): String? = argbFromRgba(c?.str(field)) ?: legacy(i)
             return ModeColors(
                 primary = col("brand", 0),
@@ -173,25 +217,36 @@ object ReadingoCodec {
         val bgLight = bgLightBytes?.let { sink.save("bgLight", it, ZipUtils.imageExt(it)) }
         val bgDark = bgDarkBytes?.let { sink.save("bgDark", it, ZipUtils.imageExt(it)) }
 
-        // ---- 阅读样式：android.json / meta.json 的 readerTheme 指向的阅读配置 JSON
-        val readerTheme = android?.obj("readerTheme") ?: meta?.obj("readerTheme")
+        // ---- 阅读样式：android.json / meta.json 的 readerTheme 指向的阅读配置 JSON（含 legacy 主题前缀字段兼容）
+        val rtObj = android?.obj("readerTheme") ?: meta?.obj("readerTheme")
+        val rtLight = (if (rtObj?.has("lightConfigPath") == true || rtObj?.has("filePath") == true) rtObj else null)
+            ?: android?.obj("readerThemeLight") ?: meta?.obj("readerThemeLight") ?: rtObj
+        val rtDark = android?.obj("readerThemeDark") ?: meta?.obj("readerThemeDark") ?: rtObj?.takeIf { it.has("darkConfigPath") } ?: rtLight
+        fun rtFor(isNight: Boolean): JSONObject? = (if (isNight) rtDark else rtLight) ?: rtLight
+
         fun readerCfgPath(isNight: Boolean): String? {
-            val rt = readerTheme ?: return null
-            return if (isNight) rt.str("darkConfigPath") ?: rt.str("lightConfigPath") else rt.str("lightConfigPath")
+            val rt = rtFor(isNight) ?: return null
+            return if (isNight) rt.str("darkConfigPath") ?: rt.str("filePath") ?: rt.str("lightConfigPath")
+            else rt.str("lightConfigPath") ?: rt.str("filePath") ?: rt.str("darkConfigPath")
         }
 
         fun readerMode(isNight: Boolean): Pair<ReaderMode?, JSONObject?> {
-            val path = readerCfgPath(isNight) ?: return null to null
-            val bytes = resolveEntry(entries, path, baseDir) ?: return null to null
-            val cfg = parseJson(bytes) as? JSONObject ?: return null to null
-            val cfgDir = path.substringBeforeLast('/', "")
-            val bgName = cfg.str("bgName")
-            val bgBytes = resolveEntry(entries, bgName, baseDir) ?: resolveEntry(entries, if (cfgDir.isEmpty()) bgName else "$cfgDir/$bgName", baseDir)
-            val bgImage = bgBytes?.let { sink.save(if (isNight) "readerBgDark" else "readerBgLight", it, ZipUtils.imageExt(it)) }
+            val path = readerCfgPath(isNight)
+            val cfg = if (path != null) resolveEntry(entries, path, baseDir)?.let { parseJson(it) as? JSONObject } else null
+            val rt = rtFor(isNight)
+            val explicitBgPath = if (isNight) rt?.str("backgroundImagePathDark") ?: rt?.str("backgroundImagePath")
+                else rt?.str("backgroundImagePathLight") ?: rt?.str("backgroundImagePath")
+            val bgName = cfg?.str("bgName")
+            val cfgDir = path?.substringBeforeLast('/', "") ?: ""
+            val bgBytes = resolveEntry(entries, explicitBgPath, baseDir)
+                ?: resolveEntry(entries, bgName, baseDir)
+                ?: resolveEntry(entries, if (cfgDir.isEmpty()) bgName else "$cfgDir/$bgName", baseDir)
+            val bgImage = bgBytes?.takeIf { it.isNotEmpty() }?.let { sink.save(if (isNight) "readerBgDark" else "readerBgLight", it, ZipUtils.imageExt(it)) }
+            if (cfg == null && bgImage == null) return null to null
             val mode = ReaderMode(
-                bgColor = colorToHex(cfg, "bgColor"),
+                bgColor = colorToHex(cfg, "bgColor") ?: (if (isNight) dark.background else light.background),
                 bgImage = bgImage,
-                textColor = colorToHex(cfg, "textColor"),
+                textColor = colorToHex(cfg, "textColor") ?: ColorUtils.parse(light?.onBackground)?.let { ColorUtils.hex(it) },
                 accentColor = colorToHex(cfg, "highlightColor") ?: colorToHex(cfg, "selectedBackgroundColor"),
                 bgAlpha = 100,
             )
@@ -204,27 +259,52 @@ object ReadingoCodec {
         val reader: ReaderStyle? = if (lightMode != null || darkMode != null) {
             val l = lightMode ?: darkMode!!.copy(bgImage = null)
             val d = darkMode ?: lightMode!!.copy(bgImage = null)
-            val fontSize = cfg?.floatOrNull("fontSize")?.roundToInt()?.takeIf { it in 8..48 }
-            val titleSizeAbs = cfg?.floatOrNull("chapterTitleFontSize")?.roundToInt()?.takeIf { it in 8..64 }
+            val fontSizeF = cfg?.floatOrNull("fontSize")?.takeIf { it in 6f..60f } ?: 17f
+            val fontSize = fontSizeF.roundToInt().coerceIn(8, 48)
+            val titleSizeAbs = (cfg?.floatOrNull("chapterTitleFontSize")?.takeIf { it > 0f }?.roundToInt())?.takeIf { it in 8..64 }
+            val linePadding = cfg?.floatOrNull("linePadding")?.toDouble() ?: 10.0
+            val paraPadding = cfg?.floatOrNull("paraPadding")?.toDouble() ?: linePadding
+            val textWeight = if (cfg?.boolOrNull("isFakeBoldText") == true) 700 else null
+            val titleWeight = cfg?.boolOrNull("chapterTitleFakeBoldText")?.let { if (it) 700 else 400 }
+            val showUl = cfg?.boolOrNull("showBodyUnderline") ?: cfg?.boolOrNull("showUnderline")
+            val lineStyle = cfg?.obj("lineStyle")
+            val ulColor = if (lineStyle?.boolOrNull("followTextColor") == false) {
+                lineStyle.intOrNull("startColor")?.let { ColorUtils.hex(it) }
+            } else null
             ReaderStyle(
                 light = l, dark = d,
                 fontSize = fontSize,
-                lineSpacing = cfg?.floatOrNull("linePadding")?.roundToInt()?.takeIf { it in 0..60 },
-                paragraphSpacing = cfg?.floatOrNull("paraPadding")?.roundToInt()?.takeIf { it in 0..40 },
-                paddingLeft = cfg?.floatOrNull("leftPadding")?.roundToInt()?.takeIf { it in 0..80 },
-                paddingRight = cfg?.floatOrNull("rightPadding")?.roundToInt()?.takeIf { it in 0..80 },
-                bold = cfg?.boolOrNull("isFakeBoldText") ?: cfg?.boolOrNull("textBold")?.let { it },
+                lineSpacing = ReaderLayout.readingoLineToExtra(fontSizeF.toDouble(), linePadding),
+                paragraphSpacing = ReaderLayout.readingoParaToExtra(linePadding, paraPadding, fontSizeF.toDouble()),
+                paddingLeft = cfg?.floatOrNull("leftPadding")?.roundToInt()?.takeIf { it in 0..200 },
+                paddingRight = cfg?.floatOrNull("rightPadding")?.roundToInt()?.takeIf { it in 0..200 },
+                paddingTop = cfg?.floatOrNull("topPadding")?.roundToInt()?.takeIf { it in 0..200 },
+                paddingBottom = cfg?.floatOrNull("bottomPadding")?.roundToInt()?.takeIf { it in 0..200 },
+                bold = textWeight?.let { it >= 600 },
+                textWeight = textWeight,
+                titleWeight = titleWeight,
                 titleMode = when (cfg?.str("chapterTitleAlignment")?.lowercase()) {
                     "center" -> 1
                     "left", "start" -> 0
+                    "right" -> 0
                     else -> null
                 },
                 titleSize = titleSizeAbs,
                 titleSizeRelative = if (titleSizeAbs != null) false else null,
-                letterSpacing = cfg?.floatOrNull("charSpace")?.let { (it - 1f).takeIf { v -> v > 0f } },
-                paragraphIndent = cfg?.intOrNull("paragraphIndent")?.let { n ->
-                    when (n) { 0 -> ""; 1 -> "　"; else -> "　　" }
-                },
+                titleTopSpacing = cfg?.intOrNull("chapterTitleTopSpacing") ?: cfg?.intOrNull("themeChapterTitleSpacing"),
+                titleBottomSpacing = cfg?.intOrNull("chapterTitleBottomSpacing"),
+                titleColor = colorToHex(cfg, "chapterTitleColor") ?: colorToHex(cfg, "titleColor"),
+                titleColorNight = colorToHex(darkCfg ?: cfg, "chapterTitleColor") ?: colorToHex(darkCfg ?: cfg, "titleColor"),
+                letterSpacing = cfg?.floatOrNull("charSpace")?.let { (it - 1f).takeIf { v -> v in -0.5f..2f } },
+                paragraphIndent = cfg?.intOrNull("paragraphIndent")?.let { n -> ReaderLayout.legadoIndentFromReadingo(n) },
+                tipHeaderColor = colorToHex(cfg, "headerColor"),
+                tipFooterColor = colorToHex(cfg, "footerColor"),
+                tipHeaderColorNight = colorToHex(darkCfg ?: cfg, "headerColor"),
+                tipFooterColorNight = colorToHex(darkCfg ?: cfg, "footerColor"),
+                underlineMode = showUl?.let { if (it) 1 else 0 },
+                underlineStrokeWidth = lineStyle?.floatOrNull("lineWidth")?.takeIf { it > 0f },
+                underlineColor = ulColor, underlineColorNight = ulColor,
+                rawLayoutJson = cfg?.toString(), rawLayoutKind = AppKind.READINGO,
             )
         } else null
         if (reader != null) notes.add("阅读样式来自 Readingo 的阅读配置：正文底色/文字/强调色、背景图与字号、行距、段距、边距已迁移")
@@ -273,7 +353,7 @@ object ReadingoCodec {
         }
         collectTabs(android?.obj("tabBarProfileLight") ?: meta?.obj("tabBarProfileLight") ?: meta?.obj("tabBarProfile"))
         collectTabs(android?.obj("tabBarProfileDark") ?: meta?.obj("tabBarProfileDark"))
-        if (nav.isNotEmpty()) notes.add("已迁移 ${nav.size} 个底栏图标（Readingo 书架/书库/我的 → MD3 书架/发现/我的）")
+        if (nav.isNotEmpty()) notes.add("已迁移 ${nav.size} 个底栏图标（Readingo 书架 shelf/书库 library/统计 statistic/我的 my → MD3 首页/书架/探索/我的）")
         if (skippedTabs.isNotEmpty()) notes.add("Readingo 的 ${skippedTabs.joinToString("、")} 底栏在 MD3 没有对应导航位，已跳过")
 
         if (bgLight != null || bgDark != null) notes.add("已带上应用背景图（日${if (bgLight != null) "✓" else "✗"} 夜${if (bgDark != null) "✓" else "✗"}）")

@@ -60,6 +60,20 @@ class ThemeStore(context: Context) {
         if (f.isFile) f.readBytes() else null
     }
 
+    /** 保存主题原始导入包字节（供高精度 JS 引擎无损转换，避免 IR 往返丢失高亮规则等细节）。 */
+    fun saveOriginalPackage(id: String, bytes: ByteArray) {
+        runCatching {
+            val dir = dirFor(id)
+            dir.mkdirs()
+            File(dir, "original.pkg").writeBytes(bytes)
+        }
+    }
+
+    fun loadOriginalPackage(id: String): ByteArray? {
+        val f = File(dirFor(id), "original.pkg")
+        return if (f.isFile) runCatching { f.readBytes() }.getOrNull() else null
+    }
+
     fun readAsset(id: String, name: String?): ByteArray? {
         if (name.isNullOrBlank()) return null
         val f = File(dirFor(id), name)

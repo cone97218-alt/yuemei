@@ -48,6 +48,7 @@ import com.yuemei.themebridge.AppViewModel
 import com.yuemei.themebridge.UiState
 import com.yuemei.themebridge.model.InboxLink
 import com.yuemei.themebridge.model.LinkKind
+import com.yuemei.themebridge.net.LinkParser
 import com.yuemei.themebridge.ui.components.AppCard
 import com.yuemei.themebridge.ui.components.Caption
 import com.yuemei.themebridge.ui.components.GhostButton
@@ -128,7 +129,7 @@ fun InboxScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Caption("直链直接下载导入；网盘链接跳转对应 App，下载后回来归档")
+                Caption("直链与网盘都支持 App 内直接下载导入：网盘点「浏览并下载」直接读目录、转存下载；也可登录网盘 Cookie 或用内置网页接管下载")
             }
         }
 
@@ -150,6 +151,9 @@ fun InboxScreen(
                     busy = state.busy != null,
                     context = context,
                     onDownload = { vm.downloadAndImport(link) },
+                    onBrowseDrive = { vm.openDriveBrowser(link, link.password) },
+                    onWebViewDownload = { vm.openWebViewDownload(link.url, link.title, link.kind) },
+                    onLogin = { vm.openNetdiskLogin(link.kind, link) },
                     onRemove = { vm.removeInboxLink(link.url) },
                 )
             }
@@ -164,27 +168,30 @@ private fun InboxCard(
     busy: Boolean,
     context: Context,
     onDownload: () -> Unit,
+    onBrowseDrive: () -> Unit,
+    onWebViewDownload: () -> Unit,
+    onLogin: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val isDrive = LinkParser.isNetdisk(link.kind)
     val canDirect = link.kind == LinkKind.DIRECT_FILE || link.kind == LinkKind.LEGADO_SCHEME || link.kind == LinkKind.OTHER
     val badge = when (link.kind) {
         LinkKind.DIRECT_FILE -> "直链"
         LinkKind.LEGADO_SCHEME -> "legado://"
         LinkKind.BAIDU -> "百度网盘"
         LinkKind.QUARK -> "夸克网盘"
-        LinkKind.XUNLEI -> "迅雷网盘"
+        LinkKind.UC -> "UC网盘"
+        LinkKind.XUNLEI -> "迅雷云盘"
         LinkKind.ALIYUN -> "阿里云盘"
         LinkKind.PAN123 -> "123 云盘"
         LinkKind.LANZOU -> "蓝奏云"
+        LinkKind.LANZOU_YX -> "蓝奏优享"
+        LinkKind.C189 -> "天翼云盘"
+        LinkKind.C139 -> "移动云盘"
+        LinkKind.PAN115 -> "115 网盘"
+        LinkKind.FEIJIPAN -> "飞鸡盘"
+        LinkKind.FEISHU -> "飞书"
         LinkKind.OTHER -> "网页"
-    }
-    val openLabel = when (link.kind) {
-        LinkKind.BAIDU -> "用百度网盘打开"
-        LinkKind.QUARK -> "打开夸克"
-        LinkKind.XUNLEI -> "用迅雷打开"
-        LinkKind.ALIYUN -> "打开阿里云盘"
-        LinkKind.PAN123 -> "打开 123 云盘"
-        else -> "浏览器打开"
     }
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -221,27 +228,62 @@ private fun InboxCard(
                 link.url, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (canDirect) {
+            if (!link.password.isNullOrBlank()) {
+                Text("提取码：${link.password}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+            }
+            if (isDrive) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     PrimaryButton(
-                        text = "下载并导入", onClick = onDownload, enabled = !busy,
-                        modifier = Modifier.weight(1f), height = 40.dp,
+                        text = "浏览并直接下载", onClick = onBrowseDrive, enabled = !busy,
+                        modifier = Modifier.weight(1.4f), height = 40.dp,
                     )
-                } else {
-                    TonalButton(
-                        text = openLabel, onClick = { openExternalLink(context, link) },
+                    GhostButton(
+                        text = "网页下载", onClick = onWebViewDownload, enabled = !busy,
                         modifier = Modifier.weight(1f), height = 40.dp,
                     )
                 }
-                GhostButton(
-                    text = "复制",
-                    onClick = {
-                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("link", link.url))
-                        Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
-                    },
-                    height = 40.dp,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TonalButton(
+                        text = "登录网盘Cookie", onClick = onLogin, enabled = !busy,
+                        modifier = Modifier.weight(1f), height = 34.dp,
+                    )
+                    GhostButton(
+                        text = "用网盘App打开", onClick = { openExternalLink(context, link) },
+                        modifier = Modifier.weight(1f), height = 34.dp,
+                    )
+                    GhostButton(
+                        text = "复制",
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("link", link.url))
+                            Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
+                        },
+                        height = 34.dp,
+                    )
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (canDirect) {
+                        PrimaryButton(
+                            text = "下载并导入", onClick = onDownload, enabled = !busy,
+                            modifier = Modifier.weight(1f), height = 40.dp,
+                        )
+                    } else {
+                        GhostButton(
+                            text = "浏览器打开", onClick = { openExternalLink(context, link) },
+                            modifier = Modifier.weight(1f), height = 40.dp,
+                        )
+                    }
+                    GhostButton(
+                        text = "复制",
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("link", link.url))
+                            Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
+                        },
+                        height = 40.dp,
+                    )
+                }
             }
         }
     }

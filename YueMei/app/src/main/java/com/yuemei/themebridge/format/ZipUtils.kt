@@ -60,11 +60,21 @@ object ZipUtils {
         return bos.toByteArray()
     }
 
-    fun zip(entries: Map<String, ByteArray>): ByteArray {
+    fun zip(entries: Map<String, ByteArray>, storeNames: Set<String> = emptySet()): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zip ->
             for ((name, data) in entries) {
-                zip.putNextEntry(ZipEntry(name))
+                val entry = ZipEntry(name)
+                if (name in storeNames) {
+                    // Reeden 的封面图集使用未压缩（STORE）条目并期望 CRC 预填
+                    entry.method = ZipEntry.STORED
+                    entry.size = data.size.toLong()
+                    entry.compressedSize = data.size.toLong()
+                    val crc = java.util.zip.CRC32()
+                    crc.update(data)
+                    entry.crc = crc.value
+                }
+                zip.putNextEntry(entry)
                 zip.write(data)
                 zip.closeEntry()
             }

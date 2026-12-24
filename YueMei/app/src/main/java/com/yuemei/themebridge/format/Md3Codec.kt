@@ -88,25 +88,25 @@ object Md3Codec {
         val divider = if (o.boolOrNull("enableItemDivider") == true) c("itemDividerColor") else null
         return if (!night) {
             ModeColors(
-                primary = c("themeColor"),
+                primary = c("cPrimary") ?: c("themeColor"),
                 background = c("themeBackgroundColor"),
                 surface = c("labelContainerColor"),
                 onBackground = c("primaryTextColor"),
                 onSurfaceVariant = c("secondaryTextColor"),
-                // MD3 的 secondaryThemeColor 实际是顶栏/底栏底色
-                bottomBar = c("secondaryThemeColor"),
+                // secondaryThemeColor 为 0 时表示由主色色调板派生，此时回退用 bookshelfCardColor 作栏色参考
+                bottomBar = c("secondaryThemeColor") ?: c("bookshelfCardColor"),
                 shelf = c("bookshelfCardColor"),
                 divider = divider,
                 inputBackground = c("bookInfoInputColor"),
             )
         } else {
             ModeColors(
-                primary = c("themeColorNight") ?: c("themeColor"),
+                primary = c("cNPrimary") ?: c("themeColorNight") ?: c("themeColor"),
                 background = c("themeBackgroundColorNight") ?: c("themeBackgroundColor"),
                 surface = c("labelContainerColorNight") ?: c("labelContainerColor"),
                 onBackground = c("primaryTextColorNight") ?: c("primaryTextColor"),
                 onSurfaceVariant = c("secondaryTextColorNight") ?: c("secondaryTextColor"),
-                bottomBar = c("secondaryThemeColorNight") ?: c("secondaryThemeColor"),
+                bottomBar = c("secondaryThemeColorNight") ?: c("secondaryThemeColor") ?: c("bookshelfCardColorDark") ?: c("bookshelfCardColor"),
                 shelf = c("bookshelfCardColorDark") ?: c("bookshelfCardColor"),
                 divider = divider,
                 inputBackground = c("bookInfoInputColor"),
@@ -125,13 +125,15 @@ object Md3Codec {
         ctx: DecodeContext,
         sourceFormat: String,
         extraNotes: List<String> = emptyList(),
+        hasLight: Boolean = true,
+        hasDark: Boolean = true,
     ): UnifiedTheme {
         val id = ctx.newId()
         val sink = ctx.sinkFor(id)
         val notes = extraNotes.toMutableList()
 
-        val rawLight = modeOf(root, false)
-        val rawDark = modeOf(root, true)
+        val rawLight = if (hasLight) modeOf(root, false) else ModeColors()
+        val rawDark = if (hasDark) modeOf(root, true) else ModeColors()
         val (light, dark) = ColorUtils.complete(rawLight, rawDark)
         if (rawDark.isEmpty() && !rawLight.isEmpty()) notes.add("原主题只有浅色配色，已自动派生深色配色")
         if (rawLight.isEmpty() && !rawDark.isEmpty()) notes.add("原主题只有深色配色，已自动派生浅色配色")
@@ -207,6 +209,7 @@ object Md3Codec {
             bgBlur = bgBlur,
             containerBgOpacity = containerBgOpacity,
             containerOpacity = containerOpacity,
+            themeModeHint = root.str("themeMode"),
         )
     }
 
@@ -231,15 +234,34 @@ object Md3Codec {
         val config = manifest.obj("config") ?: JSONObject()
         val baseDir = entries.keys.firstOrNull { it.endsWith("manifest.json") }?.substringBeforeLast("manifest.json", "") ?: ""
         val assets = LinkedHashMap<String, ByteArray>()
+        fun findEntry(path: String?): ByteArray? {
+            if (path.isNullOrBlank() || path.startsWith("http", true) || path.startsWith("content://")) return null
+            return entries[path] ?: entries[baseDir + path] ?: entries.entries.firstOrNull { it.key.endsWith("/$path") }?.value
+        }
         manifest.obj("assets")?.let { map ->
             for (key in map.keys()) {
                 val path = map.str(key) ?: continue
-                val bytes = entries[path] ?: entries[baseDir + path] ?: entries.entries.firstOrNull { it.key.endsWith("/$path") }?.value
-                if (bytes != null) assets[key] = bytes
+                findEntry(path)?.let { assets[key] = it }
             }
         }
+        // 兼容只有 config.navIconHome 路径而 manifest.assets 没写 navigation.* 的主题包
+        for ((legacyKey, md3Short) in LEGACY_NAV_KEYS) {
+            val navAssetKey = NAV_KEYS.entries.firstOrNull { it.value == md3Short }?.key ?: continue
+            if (!assets.containsKey(navAssetKey)) {
+                findEntry(config.str(legacyKey))?.let { assets[navAssetKey] = it }
+            }
+        }
+        if (!assets.containsKey("background.dark")) {
+            manifest.obj("assets")?.str("background.night")?.let { p -> findEntry(p)?.let { assets["background.dark"] = it } }
+        }
         val notes = ArrayList<String>()
-        val theme = decodeData(config, manifest.str("name") ?: fallbackName, assets, ctx, "MD3 主题包 (.zip)", notes)
+        val presence = manifest.obj("modePresence")
+        val themeMode = config.str("themeMode") ?: "0"
+        val hasLight = if (presence?.has("light") == true) presence.optBoolean("light", true) else themeMode != "2"
+        val hasDark = if (presence?.has("dark") == true) presence.optBoolean("dark", true) else themeMode != "1"
+        if (!hasDark && hasLight) notes.add("主题包标记为仅日间模式（themeMode=1），深色配色按日间自动派生")
+        if (!hasLight && hasDark) notes.add("主题包标记为仅夜间模式（themeMode=2），浅色配色按夜间自动派生")
+        val theme = decodeData(config, manifest.str("name") ?: fallbackName, assets, ctx, "MD3 主题包 (.zip)", notes, hasLight = hasLight, hasDark = hasDark)
 
         // 封面图集
         val covers = LinkedHashMap<String, String>()
@@ -298,18 +320,34 @@ object Md3Codec {
             }
             val text = ColorUtils.normalize(root.str("textColor$prefix")) ?: if (prefix.isEmpty()) "#FF3E3D3B" else "#FFADADAD"
             val accent = ColorUtils.normalize(root.str("textAccentColor$prefix"))
-            val alpha = if (prefix.isEmpty()) root.intOrNull("bgAlpha") ?: 100 else 100
+            val alpha = root.intOrNull("bgAlpha$prefix") ?: root.intOrNull("bgAlpha") ?: 100
             return ReaderMode(bgColor = bgColor, bgImage = bgImage, textColor = text, accentColor = accent, bgAlpha = alpha) to bgImage
         }
 
         val (light, _) = mode("")
         val (dark, _) = mode("Night")
+        val textWeight = root.intOrNull("textBold")?.let { ReaderLayout.normalizeLegadoWeight(it, 400) }
+        val titleWeight = root.intOrNull("titleBold")?.let { ReaderLayout.normalizeLegadoWeight(it, 500) }
+        fun tipColorHex(key: String): String? {
+            val v = root.opt(key) ?: return null
+            if (v is Number && v.toInt() != 0) return ColorUtils.hex(v.toInt())
+            if (v is String && v.isNotBlank()) {
+                val c = ColorUtils.parse(v)
+                if (c != null && (c ushr 24) != 0) return ColorUtils.hex(c)
+            }
+            return null
+        }
+        val underlineMode = when {
+            root.has("underlineMode") && !root.isNull("underlineMode") -> root.intOrNull("underlineMode")
+            root.has("underline") -> if (root.optBoolean("underline", false)) (if (root.optBoolean("dottedLine", false)) 2 else 1) else 0
+            else -> null
+        }
         val reader = ReaderStyle(
             light = light, dark = dark,
             fontSize = root.intOrNull("textSize"),
             lineSpacing = root.intOrNull("lineSpacingExtra"),
             paragraphSpacing = root.intOrNull("paragraphSpacing"),
-            bold = (root.intOrNull("textBold") ?: 500) >= 600,
+            bold = textWeight?.let { it >= 600 },
             paddingLeft = root.intOrNull("paddingLeft"),
             paddingRight = root.intOrNull("paddingRight"),
             letterSpacing = root.floatOrNull("letterSpacing"),
@@ -317,8 +355,33 @@ object Md3Codec {
             titleMode = root.intOrNull("titleMode"),
             titleSize = root.intOrNull("titleSize"),
             titleSizeRelative = root.boolOrNull("titleSizeRelative"),
-            titleBold = root.intOrNull("titleBold")?.let { it >= 600 },
-            pageAnim = root.intOrNull("pageAnim")?.takeIf { it > 0 },
+            titleBold = titleWeight?.let { it >= 600 },
+            pageAnim = root.intOrNull("pageAnim")?.takeIf { it >= 0 },
+            textWeight = textWeight,
+            titleWeight = titleWeight,
+            paddingTop = root.intOrNull("paddingTop"),
+            paddingBottom = root.intOrNull("paddingBottom"),
+            titleTopSpacing = root.intOrNull("titleTopSpacing"),
+            titleBottomSpacing = root.intOrNull("titleBottomSpacing"),
+            bgAlphaNight = root.intOrNull("bgAlphaNight"),
+            headerMode = root.intOrNull("headerMode"),
+            footerMode = root.intOrNull("footerMode"),
+            headerFontSize = root.intOrNull("headerFontSize"),
+            footerFontSize = root.intOrNull("footerFontSize"),
+            tipHeaderColor = tipColorHex("tipHeaderColor"),
+            tipFooterColor = tipColorHex("tipFooterColor"),
+            tipHeaderColorNight = tipColorHex("tipHeaderColorNight"),
+            tipFooterColorNight = tipColorHex("tipFooterColorNight"),
+            titleColor = tipColorHex("titleColor"),
+            titleColorNight = tipColorHex("titleColorNight"),
+            underlineColor = tipColorHex("underlineColor"),
+            underlineColorNight = tipColorHex("underlineColorNight"),
+            underlineMode = underlineMode,
+            underlineStrokeWidth = root.floatOrNull("underlineStrokeWidth") ?: root.floatOrNull("underlineHeight"),
+            underlineDashLength = root.floatOrNull("underlineDashLength") ?: root.floatOrNull("dottedBase"),
+            underlineExtend = root.boolOrNull("underlineExtend"),
+            rawLayoutJson = root.toString(),
+            rawLayoutKind = AppKind.MD3,
         )
 
         fun modeColors(m: ReaderMode): ModeColors {

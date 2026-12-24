@@ -157,7 +157,7 @@ class ConversionTest {
         assertEquals("#FFD97757", readCfg.getString("textAccentColor"))
         assertEquals(0, readCfg.getInt("bgTypeNight"))
         assertTrue(ColorUtils.isDark(ColorUtils.parse(readCfg.getString("bgStrNight"))!!))
-        assertTrue(readCfg.getBoolean("darkStatusIconNight"))
+        assertTrue(!readCfg.getBoolean("darkStatusIconNight")) // 深色夜间背景对应浅色状态栏图标
 
         // 再导入 MD3 主题包，颜色保持一致
         val mem2 = Mem()
@@ -416,7 +416,7 @@ class ConversionTest {
 
         // 导出回 ARC
         val out = ThemeEncoder.convert(themes[0], AppKind.ARC, mem.source, tmp.newFolder("arcout"), true)
-        assertEquals(3, out.files.size)
+        assertTrue(out.files.size >= 4) // 新增 appearance_kit 完整包与阅读排版包
         // 单文件主题配色：日间 + 夜间两套在同一个 JSON 里（ARC 按系统日夜自动切换）
         val colorsFile = out.files.first { it.name.endsWith("_ARC主题配色.json") }
         val colorsArr = parseJson(java.io.File(colorsFile.path).readBytes()) as JSONArray
@@ -449,7 +449,7 @@ class ConversionTest {
         val redFile = out.files.single()
         assertTrue(redFile.name.endsWith(".red"))
         val bytes = java.io.File(redFile.path).readBytes()
-        assertEquals("RED4", String(bytes, 0, 4, Charsets.US_ASCII))
+        assertTrue(bytes.copyOfRange(0, 4).contentEquals(byteArrayOf('R'.code.toByte(), 'E'.code.toByte(), 'D'.code.toByte(), 0x04.toByte())))
         val redEntries = ZipUtils.unzip(bytes.copyOfRange(4, bytes.size))
         val redJson = parseJson(redEntries.getValue("theme.json")) as JSONObject
         assertEquals(ReedenCodec.md5Upper(png), redJson.getJSONObject("light").getString("backgroundImage"))
@@ -562,7 +562,7 @@ class ConversionTest {
             "reader_schema/r1/schema.json" to schemaJson.toString().toByteArray(),
             "reader_schema/r1/bg.img" to png2,
         )
-        val red = "RED4".toByteArray() + ZipUtils.zip(entries)
+        val red = ReedenCodec.RED4_HEADER + ZipUtils.zip(entries)
         val mem = Mem()
         val t = ThemeDecoder.decode("粉色小窝.red", red, mem.ctx).single()
 
@@ -615,12 +615,12 @@ class ConversionTest {
         assertNotNull(r.light.bgImage)
         assertEquals(80, r.light.bgAlpha)
         assertEquals(18, r.fontSize)      // 17.5 四舍五入
-        assertEquals(12, r.lineSpacing)
-        assertEquals(3, r.paragraphSpacing)
+        assertEquals(14, r.lineSpacing)      // Orange 物理行高模型换算：(17.5+12)*10/(17.5*2400/2048)
+        assertEquals(0, r.paragraphSpacing)  // 段距 3 < 行间距 12，折算额外段距为 0
         assertEquals(18, r.paddingLeft)
         assertEquals(18, r.paddingRight)
         // 新增的排版字段
-        assertEquals(0.5f, r.letterSpacing!!, 0.001f)
+        assertEquals(0.5f / 17.5f, r.letterSpacing!!, 0.001f) // 已换算为 em
         assertEquals("　　", r.paragraphIndent)
         assertEquals(1, r.titleMode)
         assertEquals(3, r.titleSize)
@@ -687,18 +687,18 @@ class ConversionTest {
         assertEquals("#FF2F3A2E", rc.getString("textColor"))
         assertEquals("#FF4E7A5B", rc.getString("textAccentColor"))
         assertEquals(18, rc.getInt("textSize"))
-        assertEquals(12, rc.getInt("lineSpacingExtra"))
-        assertEquals(3, rc.getInt("paragraphSpacing"))
+        assertEquals(14, rc.getInt("lineSpacingExtra"))
+        assertEquals(0, rc.getInt("paragraphSpacing"))
         assertEquals(18, rc.getInt("paddingLeft"))
         assertEquals(18, rc.getInt("paddingRight"))
         assertEquals(0, rc.getInt("bgTypeNight"))
         assertTrue(ColorUtils.isDark(ColorUtils.parse(rc.getString("bgStrNight"))!!))
         // 阅读样式的扩展排版字段
-        assertEquals(0.5f, rc.getDouble("letterSpacing").toFloat(), 0.001f)
+        assertEquals(0.5f / 17.5f, rc.getDouble("letterSpacing").toFloat(), 0.001f) // Reeden 字距单位 px -> em
         assertEquals("　　", rc.getString("paragraphIndent"))
         assertEquals(1, rc.getInt("titleMode"))
-        assertEquals(3, rc.getInt("titleSize"))
-        assertTrue(rc.getBoolean("titleSizeRelative"))
+        assertEquals(21, rc.getInt("titleSize")) // Orange 默认归一化为绝对 titleSize + titleSizeRelative=false
+        assertTrue(!rc.getBoolean("titleSizeRelative"))
         assertEquals(700, rc.getInt("titleBold"))
         assertEquals(2, rc.getInt("pageAnim"))
 
@@ -1015,8 +1015,8 @@ class ConversionTest {
         assertEquals("#FFD97757", r.light.accentColor)
         assertNotNull(r.light.bgImage)
         assertEquals(18, r.fontSize)                          // 17.5 四舍五入
-        assertEquals(14, r.lineSpacing)
-        assertEquals(4, r.paragraphSpacing)
+        assertEquals(16, r.lineSpacing)                        // Orange physicalLayoutFromReadingo 校准换算
+        assertEquals(0, r.paragraphSpacing)                    // max(0, 4-14) = 0
         assertEquals(20, r.paddingLeft)
         assertEquals(20, r.paddingRight)
         assertEquals(1, r.titleMode)

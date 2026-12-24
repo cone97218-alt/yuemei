@@ -1,0 +1,132 @@
+package com.yuemei.themebridge.net.drive
+
+import android.content.Context
+import com.yuemei.themebridge.model.InboxLink
+import com.yuemei.themebridge.model.LinkKind
+import java.io.File
+
+object DriveManager {
+
+    fun vaultKey(kind: LinkKind): String = when (kind) {
+        LinkKind.BAIDU -> "baidu"
+        LinkKind.QUARK -> "quark"
+        LinkKind.UC -> "quark"
+        LinkKind.XUNLEI -> "xunlei"
+        LinkKind.ALIYUN -> "alipan"
+        LinkKind.PAN123 -> "123pan"
+        LinkKind.PAN115 -> "115"
+        LinkKind.C189 -> "189"
+        LinkKind.C139 -> "139"
+        else -> "misc"
+    }
+
+    fun loginUrlFor(kind: LinkKind): String = when (kind) {
+        LinkKind.BAIDU -> "https://passport.baidu.com/v2/?login&tpl=mn&u=https%3A%2F%2Fpan.baidu.com%2Fdisk%2Fmain"
+        LinkKind.QUARK -> "https://pan.quark.cn/"
+        LinkKind.UC -> "https://drive.uc.cn/"
+        LinkKind.XUNLEI -> "https://pan.xunlei.com/"
+        LinkKind.ALIYUN -> "https://www.alipan.com/sign/in"
+        LinkKind.PAN123 -> "https://www.123pan.com/"
+        LinkKind.PAN115 -> "https://115.com/"
+        LinkKind.C189 -> "https://cloud.189.cn/web/login/index.html"
+        LinkKind.C139 -> "https://yun.139.com/"
+        else -> "https://www.baidu.com/"
+    }
+
+    /** 各网盘分享根目录或当前文件夹的直接网页地址（用于内置网页接管下载）。 */
+    fun webShareUrl(session: ShareContext, folderWebUrl: String? = null): String = folderWebUrl ?: session.link.url
+
+    fun clientFor(context: Context, kind: LinkKind): DriveClient? = when (kind) {
+        LinkKind.BAIDU -> BaiduClient(context.applicationContext)
+        LinkKind.QUARK -> QuarkClient(context.applicationContext, isUc = false)
+        LinkKind.UC -> QuarkClient(context.applicationContext, isUc = true)
+        LinkKind.PAN123 -> Pan123Client(context.applicationContext)
+        LinkKind.ALIYUN -> AlipanClient(context.applicationContext)
+        LinkKind.XUNLEI -> XunleiClient(context.applicationContext)
+        LinkKind.PAN115 -> C115Client(context.applicationContext)
+        LinkKind.C189 -> C189Client(context.applicationContext)
+        LinkKind.LANZOU, LinkKind.LANZOU_YX -> LanzouClient(context.applicationContext)
+        LinkKind.FEIJIPAN -> FeijipanClient(context.applicationContext)
+        else -> null
+    }
+
+    fun newSession(context: Context, link: InboxLink, password: String? = null): ShareContext {
+        val cookies = CookieVault.load(context, vaultKey(link.kind))
+        val pwd = password ?: link.password ?: LinkParserLocal.passwordFromUrl(link.url) ?: ""
+        return ShareContext(link, cookies, pwd)
+    }
+
+    private object LinkParserLocal {
+        fun passwordFromUrl(url: String): String? = com.yuemei.themebridge.net.LinkParser.passwordFromUrl(url)
+    }
+
+    /** 从 WebView DownloadListener 捕获下载并保存到 [destDir]。 */
+    fun downloadFromWebView(
+        context: Context,
+        kind: LinkKind,
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?,
+        destDir: File,
+        onProgress: (Long, Long) -> Unit,
+    ): File {
+        val cookies = CookieVault.load(context, vaultKey(kind))
+        // 同时抓取 WebView 当前 CookieManager 里的实时 Cookie
+        runCatching {
+            val raw = android.webkit.CookieManager.getInstance().getCookie(url)
+            if (!raw.isNullOrBlank()) cookies.put(url, raw)
+        }
+        val hostUrl = runCatching { java.net.URL(url).let { "${it.protocol}://${it.host}/" } }.getOrDefault("")
+        val dispHeaders = if (contentDisposition.isNullOrBlank()) emptyMap() else mapOf("Content-Disposition" to contentDisposition)
+        val name = contentDisposition?.let {
+            Regex("""filename\*?=(?:UTF-8''|")?([^";]+)""", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1)
+        }?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+
+        // WebView 下载很多是签名直链，不走 Range 探测直接流式 GET 更稳
+        val target = if (url.startsWith("http://") && hostUrl.contains("123pan")) url else url
+        val candidates = listOf(
+            DriveHttp.Candidate(target, userAgent?.ifBlank { BROWSER_UA } ?: BROWSER_UA, referer = hostUrl.ifBlank { null }, extraHeaders = dispHeaders)
+        )
+        return try {
+            DriveHttp.downloadCandidates(candidates, destDir, cookies, name, onProgress)
+        } catch (e: Exception) {
+            // 退化为普通直接下载（不探测）
+            val file = File(destDir, DriveHttp.sanitizeFileName(name ?: "webview_download_${System.currentTimeMillis()}.zip"))
+            val conn = java.net.URL(target).openConnection() as java.net.HttpURLConnection
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 15000
+            conn.readTimeout = 90000
+            conn.setRequestProperty("User-Agent", userAgent ?: BROWSER_UA)
+            cookies.cookieHeaderFor(target).takeIf { it.isNotBlank() }?.let { conn.setRequestProperty("Cookie", it) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                conn.disconnect()
+                throw IllegalStateException("网页下载失败（HTTP $code），${e.message}")
+            }
+            val total = conn.contentLengthLong
+            conn.inputStream.use { ins ->
+                file.outputStream().use { out ->
+                    val buf = ByteArray(65536)
+                    var done = 0L
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        onProgress(done, total)
+                    }
+                }
+            }
+            conn.disconnect()
+            file
+        }
+    }
+
+    /** 内置网页内尝试直接嗅探页面里的主题文件链接并下载（例如解析出的 dlink 按钮点击前）。 */
+    fun looksLikeThemeArchive(url: String): Boolean {
+        val path = url.substringBefore('?').lowercase()
+        return path.endsWith(".zip") || path.endsWith(".red") || path.endsWith(".rgshare") ||
+            path.endsWith(".rgshare2") || path.endsWith(".json")
+    }
+}

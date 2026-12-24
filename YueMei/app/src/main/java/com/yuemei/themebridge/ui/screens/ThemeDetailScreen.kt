@@ -23,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -171,6 +172,38 @@ fun ThemeDetailScreen(
                     enabled = state.busy == null,
                     modifier = Modifier.weight(1f),
                 )
+            }
+
+            var hfTarget by remember(theme.id) { mutableStateOf(if (theme.source == AppKind.MD3) AppKind.ARC else AppKind.MD3) }
+            var hfKey by remember(theme.id) { mutableStateOf("") }
+            CollapsibleCard("高精度转换（高亮规则 / 阅读模板 / 加密包）") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Caption("使用内置成熟转换引擎处理原导入包，保留内置快速转换难以迁移的高亮规则、页面装饰、Archive 阅读模板与字体等资源（产物可保存/分享，并自动入库首个主题包）。")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        for (k in listOf(AppKind.MD3, AppKind.ARC, AppKind.REEDEN, AppKind.READINGO)) {
+                            val selected = hfTarget == k
+                            if (selected) {
+                                PrimaryButton(text = k.short, onClick = { hfTarget = k }, modifier = Modifier.weight(1f), height = 38.dp)
+                            } else {
+                                GhostButton(text = k.short, onClick = { hfTarget = k }, modifier = Modifier.weight(1f), height = 38.dp)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = hfKey, onValueChange = { hfKey = it },
+                        label = { Text("密码 / redKey（仅加密包需要）", fontSize = 11.sp) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    PrimaryButton(
+                        text = "高精度转换为 ${hfTarget.short}",
+                        onClick = {
+                            val isKey = hfKey.length > 32
+                            vm.convertHighFidelity(theme, hfTarget, redKey = if (isKey) hfKey.trim() else "", password = if (!isKey) hfKey else "")
+                        },
+                        enabled = state.busy == null,
+                        modifier = Modifier.fillMaxWidth(), height = 42.dp,
+                    )
+                }
             }
 
             // 发送到 MD3：阅读样式可以直接送进 MD3 的阅读主题列表

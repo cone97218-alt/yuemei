@@ -2,10 +2,41 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.6.0，约 9.3 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.7.0，约 9.5 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - 样例主题：[samples/](samples/)
+
+
+## v1.7.0 更新：对标 Orange v2.10 全面学习升级
+
+本次对 Orange v2.10 的 `theme-converter.js` 与原生网盘/桥接类做了逆向与源码级分析，并把成果落地到阅美：
+
+### 1. 各格式与加密格式解析/转换
+- **内置高精度转换引擎**（主题详情 →「高精度转换」）：直接打包并在无头 WebView 中运行 Orange 同源 `theme-converter.js`，覆盖 **RED / MD3 / ARC / RG 全 12 个跨格式方向**、高亮规则、Archive 阅读模板包（含进度条 SVG 注入）。
+- **Reeden `.red` 魔数修复**：标准头是 `RED` + `0x04`（旧版误写成 ASCII `'RED4'` 的 `0x34`），现在导出严格写 `0x04`，旧错误头文件仍兼容导入。
+- **RED10 私有加密包（`RED\x10`）**：支持两种模式：
+  1. 提供 `redKey`（64 位 Hex 或 32 字节 Base64）：AES-256-GCM 解密清单（`manifestNonce` + AES/GCM/128bit tag），逐文件 SHA-256 校验后还原原始 ZIP，并校验/保留 `THEMESHARE-WM-V1` 尾部水印；
+  2. 不提供 `redKey`：利用未加密的资源区扫描 PNG/JPEG/WebP/GIF 精确边界和相邻明文 JSON，自动重建 `theme.json`、`reader_schema`、底栏与封面结构；支持 `PrivateMapping` 手动指定图片槽位。
+- **Readingo**：新增导出明文 `.rgshare` 与 AES-GCM+HKDF 加密的 `.rgshare2`（支持自定义密码加密导出接口），密码包导入会自动弹窗索要密码；整型排版字段全部取整以符合 Readingo 1.61。
+- **Archive (ARC)**：导出新增 `appearance_kit.json` 完整主题包（日/夜主题 zip、底栏图标 zip、封面合集 zip）与独立 `_ARC阅读排版.zip`；支持导入 `readConfig.json` 排版包并保留原始字段供回导。
+
+### 2. 字段准确映射（按 Orange 物理模型校准）
+- **间距模型**：Reeden `lineSpacing` 是字号之上的基线间距，Legado `lineSpacingExtra` 是行高的十分之一；统一按 `textHeight = size × lineHeightRatio`（TextPaint `descent-ascent+leading`，默认 2400/2048）换算；段距按基线间距差值折算。Readingo `linePadding` 按 `1.1×fontSize` 行距模型换算。
+- **字距与字重**：`letterSpacing` 在 Reeden 中单位是 px，转 Legado 时除以字号变为 `em`（导出 Reeden 时乘回字号）；`textFontWeight` 与 CSS `font-weight` 统一归一到 100..900 写入 `textBold` / `titleBold`；解析 `boundTitleStyle.titleCss` 里的 `font-weight` / `color` 与 `display:none`。
+- **其余字段**：页眉/页脚模式（`headerMode`/`footerMode`）、字号、内边距、`titleSize`（现代 MD3 默认绝对字号 + `titleSizeRelative=false`）、下划线 `underlineMode`/`underline`/`dottedLine`/`underlineStrokeWidth`/`underlineDashLength`、`bgAlpha`、`bgStr` 仅写纯文件名（防目录嵌套找不到图）、`darkStatusIcon`/`darkStatusIconNight` 按背景亮度计算、MD3 `labelContainerColor`/`bookshelfCardColor`/`modePresence`、高亮规则 `highlightRules` 通过原始 `readConfig.json` 原样透传。
+
+### 3. 网盘直接导入与 App 内下载
+- **链接解析**：按 URI 主机名严格匹配（拒绝仿冒子域），自动提取 `pwd` / `提取码`；支持百度、夸克、UC、123、阿里云盘、迅雷、115、天翼、移动云盘、蓝奏云/优享、飞鸡盘。
+- **内置网盘文件浏览器**（导入 → 粘贴链接 →「浏览并直接下载」）：直接在 App 内列出分享目录、输入提取码、进入子文件夹、点击文件下载并自动导入主题库，无需跳转外部网盘 App。
+  - **123 云盘**：公开分享免登录获取 `/b/api/share/download/info` 直链（`params=` URLDecode + Base64 解码）。
+  - **百度网盘**：`/share/verify` 拿 `BDCLND`（sekey）→ `wxlist`/`share/list` 目录 → `sharedownload`（`tplconfig` sign+timestamp）与登录后的临时转存 `/阅美临时下载`（`/share/transfer` + `filemetas` + `locatedownload` + PCS 下载，多 UA `netdisk;P2SP;3.0.0.8`/浏览器探测真实文件后下载，下载完自动删除临时转存文件）。
+  - **夸克 / 阿里云盘 / 迅雷**：支持 Cookie/Token 登录后「临时转存 → 下载 → 清理」；迅雷优先尝试分享直链 `web_content_link` 免登录下载。
+  - **蓝奏云**：原生计算 `acw_sc__v2` Cookie，支持密码页、`filemoreajax.php` 文件夹列表、`ajaxm.php` 解析与中转页真实链接提取。
+- **内置网页登录与下载接管**：触发风控、验证码或未登录限制时自动打开内置 WebView；「登录网盘Cookie」登录后 Cookie 自动同步给 API 客户端；在网页里点击下载会被 `DownloadListener` 接管，带相同 Cookie/UA 直接下载并导入主题库。
+
+### 4. 单元测试与构建
+- 全部 **25 个 JVM 单元测试**通过（原 17 个 + 新增 8 个覆盖 RED\x04 魔数、Readingo 密码包往返、appearance_kit 往返、RED10 有/无 redKey、严格域名与提取码解析、123pan 直链与 acw 算法）。
 
 ## 安装
 

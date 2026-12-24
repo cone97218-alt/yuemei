@@ -18,11 +18,29 @@ object ColorUtils {
         if (raw.isNullOrBlank()) return null
         var s = raw.trim()
         if (s.equals("null", true)) return null
+        if (s.startsWith("rgb", true) && s.contains('(') && s.endsWith(')')) {
+            val parts = s.substringAfter('(').removeSuffix(")").split(',', '/', ' ').filter { it.isNotBlank() }
+            if (parts.size >= 3) {
+                val r = parts[0].trimEnd('%').toFloatOrNull() ?: return null
+                val g = parts[1].trimEnd('%').toFloatOrNull() ?: return null
+                val b = parts[2].trimEnd('%').toFloatOrNull() ?: return null
+                val a = parts.getOrNull(3)?.let { p ->
+                    val v = p.trimEnd('%').toFloatOrNull() ?: return null
+                    if (p.endsWith('%')) v / 100f * 255f else if (v <= 1f) v * 255f else v
+                } ?: 255f
+                return (a.roundToInt().coerceIn(0, 255) shl 24) or
+                    (r.roundToInt().coerceIn(0, 255) shl 16) or
+                    (g.roundToInt().coerceIn(0, 255) shl 8) or b.roundToInt().coerceIn(0, 255)
+            }
+            return null
+        }
         if (s.startsWith("0x", true)) s = s.substring(2)
         if (s.startsWith("#")) s = s.substring(1)
-        // 纯十进制（有些软件把 color int 直接存成字符串）
-        if (s.length in 7..11 && s.all { it.isDigit() }) {
-            s.toLongOrNull()?.let { return it.toInt() }
+        // 纯十进制（有些软件把 color int 直接存成字符串，包括负数 ARGB）
+        if (s.length in 7..12 && s.first() == '-' || (s.length in 7..10 && s.all { it.isDigit() })) {
+            if (s.drop(1).let { rest -> rest.all { it.isDigit() } && rest.isNotEmpty() } || s.all { it.isDigit() }) {
+                s.toLongOrNull()?.takeIf { it in Int.MIN_VALUE.toLong()..0xFFFFFFFFL }?.let { return it.toInt() }
+            }
         }
         if (!s.all { it in "0123456789abcdefABCDEF" }) return null
         return when (s.length) {
@@ -31,6 +49,13 @@ object ColorUtils {
                 val g = s[1].digitToInt(16) * 17
                 val b = s[2].digitToInt(16) * 17
                 rgb(r, g, b)
+            }
+            4 -> {
+                val a = s[0].digitToInt(16) * 17
+                val r = s[1].digitToInt(16) * 17
+                val g = s[2].digitToInt(16) * 17
+                val b = s[3].digitToInt(16) * 17
+                (a shl 24) or (r shl 16) or (g shl 8) or b
             }
             6 -> (0xFF shl 24) or s.toInt(16)
             8 -> s.toLong(16).toInt()

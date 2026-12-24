@@ -16,7 +16,16 @@ import com.yuemei.themebridge.model.ConversionOutcome
 import com.yuemei.themebridge.model.InboxLink
 import com.yuemei.themebridge.model.LinkKind
 import com.yuemei.themebridge.model.UnifiedTheme
+import com.yuemei.themebridge.engine.JsThemeEngine
 import com.yuemei.themebridge.net.Downloader
+import com.yuemei.themebridge.net.drive.CookieVault
+import com.yuemei.themebridge.net.drive.DriveHttp
+import com.yuemei.themebridge.net.drive.DriveManager
+import com.yuemei.themebridge.net.drive.DriveNode
+import com.yuemei.themebridge.net.drive.LoginRequiredException
+import com.yuemei.themebridge.net.drive.PasswordRequiredException
+import com.yuemei.themebridge.net.drive.ShareContext
+import com.yuemei.themebridge.net.drive.WebViewTakeoverException
 import com.yuemei.themebridge.net.LinkParser
 import com.yuemei.themebridge.net.Md3Handoff
 import com.yuemei.themebridge.net.UpdateChecker
@@ -47,6 +56,37 @@ data class UiState(
     /** 下载进度 0..1（0 表示总长度未知）。 */
     val updateProgress: Float = 0f,
     val updateBytes: Long = 0L,
+    val driveBrowser: DriveBrowserState? = null,
+    val webViewOverlay: WebViewOverlayState? = null,
+    val passwordPrompt: PasswordPromptState? = null,
+)
+
+data class DriveBrowserState(
+    val link: InboxLink,
+    val password: String = "",
+    val title: String = "网盘文件",
+    val folderStack: List<Pair<String, String>> = listOf("根目录" to ""),
+    val items: List<DriveNode> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+    val needPassword: Boolean = false,
+    val downloadingId: String? = null,
+    val downloadProgress: Float = 0f,
+    val statusNote: String? = null,
+)
+
+data class WebViewOverlayState(
+    val url: String,
+    val title: String,
+    val kind: LinkKind,
+    /** true = 登录 Cookie 抓取；false = 内置网页下载接管 */
+    val forLogin: Boolean,
+    val message: String = "",
+)
+
+data class PasswordPromptState(
+    val fileName: String,
+    val message: String,
 )
 
 class AppViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -67,6 +107,11 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // 更新包放应用内部目录（files/updates），比外部目录更稳，FileProvider 也已映射
     private val updatesDir: File = File(app.filesDir, "updates")
+
+    // 网盘会话缓存（按链接 URL 复用 Cookie、stoken、shareid 等会话参数）
+    private val driveSessions = LinkedHashMap<String, ShareContext>()
+    private val driveFolderKeys = LinkedHashMap<String, String>()
+    private val pendingSecretFiles = LinkedHashMap<String, ByteArray>()
 
     /** 已跳到「安装未知应用」授权页，回到 App 后自动继续安装。 */
     private var pendingInstall = false
@@ -121,7 +166,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun importFiles(files: List<Pair<String, ByteArray>>) {
+    fun importFiles(files: List<Pair<String, ByteArray>>, password: String? = null, redKey: String? = null) {
         if (files.isEmpty()) return
         viewModelScope.launch {
             _state.update { it.copy(busy = "正在解析…") }
@@ -129,12 +174,26 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             val errors = ArrayList<String>()
             for ((name, bytes) in files) {
                 try {
-                    val added = withContext(Dispatchers.IO) { repo.importBytes(name, bytes) }
+                    val added = withContext(Dispatchers.IO) { repo.importBytes(name, bytes, password = password, redKey = redKey) }
                     ok.addAll(added.map { "${it.name}（${it.source.short}）" })
                 } catch (e: Exception) {
-                    errors.add("$name：" + (e.message ?: "解析失败"))
+                    val msg = e.message ?: "解析失败"
+                    val needPwd = password.isNullOrEmpty() && (msg.contains("密码") || msg.contains("加密") || msg.contains("redKey") || msg.contains("提取码"))
+                    if (needPwd) {
+                        pendingSecretFiles[name] = bytes
+                        _state.update {
+                            it.copy(
+                                busy = null, themes = it.themes,
+                                passwordPrompt = PasswordPromptState(name, msg),
+                                message = if (ok.isNotEmpty()) "已导入：${ok.joinToString("、")}" else it.message,
+                            )
+                        }
+                        return@launch
+                    }
+                    errors.add("$name：" + msg)
                 }
             }
+            pendingSecretFiles.clear()
             val list = withContext(Dispatchers.IO) { repo.themes() }
             val msg = buildString {
                 if (ok.isNotEmpty()) append("已导入 ${ok.size} 套主题：").append(ok.joinToString("、"))
@@ -143,7 +202,21 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     append("失败 ${errors.size} 个：").append(errors.distinct().joinToString("；"))
                 }
             }
-            _state.update { it.copy(busy = null, themes = list, message = msg) }
+            _state.update { it.copy(busy = null, themes = list, message = msg.ifBlank { null }) }
+        }
+    }
+
+    fun dismissPasswordPrompt() {
+        pendingSecretFiles.clear()
+        _state.update { it.copy(passwordPrompt = null) }
+    }
+
+    fun retryPasswordPrompt(password: String) {
+        val prompt = _state.value.passwordPrompt ?: return
+        val bytes = pendingSecretFiles[prompt.fileName]
+        _state.update { it.copy(passwordPrompt = null) }
+        if (bytes != null) {
+            importFiles(listOf(prompt.fileName to bytes), password = password.ifBlank { null })
         }
     }
 
@@ -193,6 +266,316 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(busy = null, message = "导入失败：" + (e.message ?: "下载或解析出错")) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 网盘直接下载与导入
+
+    private fun currentShare(link: InboxLink, password: String): ShareContext {
+        val key = link.url
+        val exist = driveSessions[key]
+        if (exist != null && exist.password == password) return exist
+        val s = DriveManager.newSession(app, link, password)
+        driveSessions[key] = s
+        return s
+    }
+
+    private fun folderKeyOf(kind: LinkKind, node: DriveNode): String {
+        return if (kind == LinkKind.BAIDU) (node.extra["path"] ?: node.id) else node.id
+    }
+
+    fun openDriveBrowser(link: InboxLink, password: String? = null) {
+        val pwd = password ?: link.password ?: ""
+        val client = DriveManager.clientFor(app, link.kind)
+        val session = currentShare(link, pwd)
+        _state.update {
+            it.copy(
+                driveBrowser = DriveBrowserState(
+                    link = link, password = pwd, title = link.title,
+                    items = emptyList(), loading = true, error = null, statusNote = null,
+                )
+            )
+        }
+        if (client == null) {
+            openWebViewDownload(link.url, link.title, link.kind, "该网盘请在内置网页中点击文件下载")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val items = withContext(Dispatchers.IO) { client.list(session, null) }
+                _state.update {
+                    it.copy(
+                        driveBrowser = it.driveBrowser?.copy(
+                            items = items, loading = false, error = null, needPassword = false,
+                            statusNote = if (items.isEmpty()) "该目录为空" else "点击文件夹可进入；点击「下载并导入」直接下载主题包",
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                handleDriveError(link, pwd, e)
+            }
+        }
+    }
+
+    fun updateDriveBrowserPassword(pwd: String) {
+        _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(password = pwd)) }
+    }
+
+    fun submitDriveBrowserPassword() {
+        val db = _state.value.driveBrowser ?: return
+        openDriveBrowser(db.link, db.password)
+    }
+
+    fun enterDriveFolder(node: DriveNode) {
+        val db = _state.value.driveBrowser ?: return
+        if (!node.isDir || db.loading) return
+        val key = folderKeyOf(db.link.kind, node)
+        val client = DriveManager.clientFor(app, db.link.kind) ?: return
+        val session = currentShare(db.link, db.password)
+        _state.update {
+            it.copy(
+                driveBrowser = db.copy(
+                    title = node.name,
+                    folderStack = db.folderStack + (node.name to key),
+                    items = emptyList(), loading = true, error = null, statusNote = null,
+                )
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val items = withContext(Dispatchers.IO) { client.list(session, key) }
+                _state.update {
+                    val cur = it.driveBrowser
+                    if (cur == null || cur.folderStack.lastOrNull()?.second != key) it
+                    else it.copy(driveBrowser = cur.copy(items = items, loading = false, statusNote = if (items.isEmpty()) "文件夹为空" else null))
+                }
+            } catch (e: Exception) {
+                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(loading = false, error = e.message)) }
+            }
+        }
+    }
+
+    fun goUpDriveFolder() {
+        val db = _state.value.driveBrowser ?: return
+        if (db.folderStack.size <= 1) {
+            openDriveBrowser(db.link, db.password)
+            return
+        }
+        val newStack = db.folderStack.dropLast(1)
+        val key = newStack.last().second.ifBlank { null }
+        val client = DriveManager.clientFor(app, db.link.kind) ?: return
+        val session = currentShare(db.link, db.password)
+        _state.update { it.copy(driveBrowser = db.copy(title = newStack.last().first, folderStack = newStack, loading = true, items = emptyList())) }
+        viewModelScope.launch {
+            try {
+                val items = withContext(Dispatchers.IO) { client.list(session, key) }
+                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(items = items, loading = false)) }
+            } catch (e: Exception) {
+                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(loading = false, error = e.message)) }
+            }
+        }
+    }
+
+    fun closeDriveBrowser() = _state.update { it.copy(driveBrowser = null) }
+
+    private fun handleDriveError(link: InboxLink, pwd: String, e: Throwable) {
+        when (e) {
+            is PasswordRequiredException -> {
+                _state.update {
+                    it.copy(driveBrowser = it.driveBrowser?.copy(loading = false, needPassword = true, error = e.message, items = emptyList()))
+                }
+            }
+            is LoginRequiredException -> {
+                _state.update {
+                    it.copy(
+                        driveBrowser = it.driveBrowser?.copy(
+                            loading = false, items = emptyList(), error = e.message,
+                            statusNote = "你可以点击「登录网盘」扫码登录后自动重试，或点击「内置网页下载」直接下载",
+                        )
+                    )
+                }
+            }
+            is WebViewTakeoverException -> {
+                _state.update {
+                    it.copy(
+                        driveBrowser = it.driveBrowser?.copy(loading = false, items = emptyList(), error = e.message),
+                    )
+                }
+                openWebViewDownload(e.webUrl, link.title, link.kind, e.message ?: "需要在内置网页完成下载")
+            }
+            else -> {
+                _state.update {
+                    it.copy(driveBrowser = it.driveBrowser?.copy(loading = false, error = e.message ?: "读取失败", items = emptyList()))
+                }
+            }
+        }
+    }
+
+    fun downloadDriveNode(node: DriveNode) {
+        val db = _state.value.driveBrowser ?: return
+        if (node.isDir || db.downloadingId != null) return
+        val client = DriveManager.clientFor(app, db.link.kind) ?: return
+        val session = currentShare(db.link, db.password)
+        _state.update { it.copy(driveBrowser = it.driveBrowser?.copy(downloadingId = node.id, downloadProgress = 0f, statusNote = "准备下载 ${node.name}…")) }
+        viewModelScope.launch {
+            try {
+                val destDir = File(repo.inboxDir, "netdisk")
+                val file = withContext(Dispatchers.IO) {
+                    client.download(app, session, node, destDir) { done, total ->
+                        val pct = if (total > 0) done.toFloat() / total else 0f
+                        _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(downloadProgress = pct, statusNote = "正在下载 ${node.name}（${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}）")) }
+                    }
+                }
+                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(statusNote = "已下载，正在解析主题包…")) }
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                importFiles(listOf(file.name to bytes))
+                _state.update {
+                    val cur = it.driveBrowser
+                    val updated = cur?.copy(downloadingId = null, downloadProgress = 1f, statusNote = "下载完成并已导入主题库：${file.name}")
+                    it.copy(driveBrowser = updated)
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(driveBrowser = it.driveBrowser?.copy(downloadingId = null)) }
+                when (e) {
+                    is LoginRequiredException, is WebViewTakeoverException -> {
+                        handleDriveError(db.link, db.password, e)
+                    }
+                    else -> {
+                        _state.update {
+                            it.copy(
+                                driveBrowser = it.driveBrowser?.copy(statusNote = null),
+                                message = "网盘下载失败：" + (e.message ?: "未知错误"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun formatSizeText(b: Long): String = when {
+        b >= 1024 * 1024 -> String.format(java.util.Locale.US, "%.1fMB", b / 1024.0 / 1024.0)
+        b >= 1024 -> String.format(java.util.Locale.US, "%.0fKB", b / 1024.0)
+        else -> "${b}B"
+    }
+
+    fun openNetdiskLogin(kind: LinkKind, returnLink: InboxLink? = null) {
+        val url = DriveManager.loginUrlFor(kind)
+        _state.update {
+            it.copy(webViewOverlay = WebViewOverlayState(url, "登录网盘", kind, forLogin = true, message = "在下方网页扫码或账号登录后，点右上角「完成登录」即可抓取 Cookie"))
+        }
+    }
+
+    fun openWebViewDownload(url: String, title: String, kind: LinkKind, message: String = "") {
+        _state.update {
+            it.copy(webViewOverlay = WebViewOverlayState(url, title, kind, forLogin = false, message = message.ifBlank { "在网页中点击下载按钮，文件下载会自动开始并导入主题库" }))
+        }
+    }
+
+    fun closeWebViewOverlay() {
+        _state.update { it.copy(webViewOverlay = null) }
+    }
+
+    /** WebView 页面加载完成时回调：同步 Cookie 到 CookieVault；迅雷额外从 localStorage 提取 access_token。 */
+    fun onOverlayPageFinished(url: String) {
+        val ov = _state.value.webViewOverlay ?: return
+        CookieVault.save(app, DriveManager.vaultKey(ov.kind), run {
+            val cs = CookieVault.load(app, DriveManager.vaultKey(ov.kind))
+            CookieVault.syncFromWebView(url, cs)
+            cs
+        })
+    }
+
+    fun onXunleiTokenFromJs(token: String?) {
+        if (!token.isNullOrBlank() && token.length > 10) {
+            val ctx = driveSessions.values.firstOrNull { it.link.kind == LinkKind.XUNLEI }
+            if (ctx != null) ctx.ctx["accessToken"] = token
+            app.getSharedPreferences("netdisk_extra", Context.MODE_PRIVATE).edit().putString("xunlei_access_token", token).apply()
+        }
+    }
+
+    fun onAlipanTokenFromJs(token: String?) {
+        if (!token.isNullOrBlank() && token.length > 30) {
+            app.getSharedPreferences("netdisk_extra", Context.MODE_PRIVATE).edit().putString("alipan_access_token", token).apply()
+        }
+    }
+
+    /** 完成登录：同步 Cookie 并回到网盘浏览重试。 */
+    fun finishWebViewLogin() {
+        val ov = _state.value.webViewOverlay ?: return
+        val cs = CookieVault.load(app, DriveManager.vaultKey(ov.kind))
+        CookieVault.syncFromWebView(ov.url, cs)
+        CookieVault.save(app, DriveManager.vaultKey(ov.kind), cs)
+        _state.update { it.copy(webViewOverlay = null, message = "已保存网盘登录 Cookie") }
+        val cur = _state.value.driveBrowser
+        if (cur != null && cur.link.kind == ov.kind) {
+            openDriveBrowser(cur.link, cur.password)
+        }
+    }
+
+    /** 内置网页 DownloadListener 捕获到下载地址。 */
+    fun onWebViewDownloadCaptured(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
+        val ov = _state.value.webViewOverlay ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(webViewOverlay = null, busy = "正在从网页下载捕获的文件…") }
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    DriveManager.downloadFromWebView(app, ov.kind, url, userAgent, contentDisposition, mimeType, File(repo.inboxDir, "netdisk")) { done, total ->
+                        _state.update {
+                            it.copy(busy = "正在下载 ${fileNameSafe(contentDisposition, url)}：${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}")
+                        }
+                    }
+                }
+                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                _state.update { it.copy(busy = null, message = "已下载 ${file.name}，正在导入…") }
+                importFiles(listOf(file.name to bytes))
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "网页下载失败：" + (e.message ?: "未知错误") + "。可重试或点「浏览器打开」") }
+            }
+        }
+    }
+
+    private fun fileNameSafe(cd: String?, url: String): String {
+        return cd?.let { Regex("""filename="?([^";]+)"?""").find(it)?.groupValues?.get(1) }
+            ?: runCatching { java.io.File(java.net.URI(url).path).name }.getOrDefault("文件")
+    }
+
+    fun openBrowserUrl(url: String) {
+        runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    // ---------------------------------------------------------------- 高精度 JS 引擎转换
+
+    fun convertHighFidelity(theme: UnifiedTheme, target: AppKind, redKey: String = "", password: String = "") {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "高精度引擎正在转换为 ${target.short}（保留高亮/排版细节）…") }
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    repo.convertHighFidelity(theme, target, JsThemeEngine.Options(redKey = redKey, password = password))
+                }
+                // 把第一个可识别的主题包也存进主题库，方便继续预览/再次转换
+                val firstPkg = outcome.files.firstOrNull { f ->
+                    val n = f.name.lowercase()
+                    n.endsWith(".zip") || n.endsWith(".red") || n.endsWith(".rgshare") || n.endsWith(".rgshare2")
+                }
+                if (firstPkg != null) {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val f = java.io.File(firstPkg.path)
+                            repo.importBytes(f.name, f.readBytes())
+                        }
+                    }
+                }
+                val list = withContext(Dispatchers.IO) { repo.themes() }
+                _state.update {
+                    it.copy(
+                        busy = null, themes = list, outcome = outcome, outcomeThemeName = theme.name, outcomeTarget = target,
+                        message = "高精度转换完成，共生成 ${outcome.files.size} 个文件（点「分享/保存」导出）",
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "高精度转换失败：" + (e.message ?: "未知错误")) }
             }
         }
     }

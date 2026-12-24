@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuemei.themebridge.ui.components.UpdateDialog
+import com.yuemei.themebridge.ui.screens.DriveBrowserHost
 import com.yuemei.themebridge.ui.screens.InboxScreen
 import com.yuemei.themebridge.ui.screens.LibraryScreen
 import com.yuemei.themebridge.ui.screens.ThemeDetailScreen
@@ -173,6 +174,8 @@ private fun AppRoot(vm: AppViewModel) {
                     else -> InboxScreen(state = state, vm = vm)
                 }
             }
+
+            DriveBrowserHost(state = state, vm = vm)
 
             if (state.updateDialog && state.updateInfo != null) {
                 UpdateDialog(state = state, currentVersion = vm.currentVersionName, vm = vm)

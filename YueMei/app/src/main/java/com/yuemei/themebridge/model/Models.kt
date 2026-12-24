@@ -61,7 +61,7 @@ data class ReaderStyle(
     val bold: Boolean? = null,
     val paddingLeft: Int? = null,
     val paddingRight: Int? = null,
-    /** 字间距（Reeden layoutConfig.letterSpacing）。 */
+    /** 字间距（em，即相对字号倍率，0.05 表示 0.05em；MD3/legado letterSpacing 原生单位）。 */
     val letterSpacing: Float? = null,
     /** 段首缩进字符串（MD3 paragraphIndent，如 "　　"）。 */
     val paragraphIndent: String? = null,
@@ -73,12 +73,43 @@ data class ReaderStyle(
     val titleBold: Boolean? = null,
     /** 翻页动画（MD3 PageAnim：0 覆盖 1 滑动 2 仿真 3 滚动 4 淡入 5 无）。 */
     val pageAnim: Int? = null,
+    /** 正文字重 100..900（如 400/700），优先于 bold 写入 textBold。 */
+    val textWeight: Int? = null,
+    /** 标题字重 100..900，优先于 titleBold 写入 titleBold。 */
+    val titleWeight: Int? = null,
+    val paddingTop: Int? = null,
+    val paddingBottom: Int? = null,
+    val titleTopSpacing: Int? = null,
+    val titleBottomSpacing: Int? = null,
+    val bgAlphaNight: Int? = null,
+    val headerMode: Int? = null,
+    val footerMode: Int? = null,
+    val headerFontSize: Int? = null,
+    val footerFontSize: Int? = null,
+    val tipHeaderColor: String? = null,
+    val tipFooterColor: String? = null,
+    val tipHeaderColorNight: String? = null,
+    val tipFooterColorNight: String? = null,
+    val titleColor: String? = null,
+    val titleColorNight: String? = null,
+    val underlineColor: String? = null,
+    val underlineColorNight: String? = null,
+    /** 下划线模式：0 无 1 实线 2 虚线（同时兼容 MD3 underline/dottedLine）。 */
+    val underlineMode: Int? = null,
+    val underlineStrokeWidth: Float? = null,
+    val underlineDashLength: Float? = null,
+    val underlineExtend: Boolean? = null,
+    /** 原始 readConfig.json 文本（MD3 或 ARC 排版），用于保留 highlightRules、页眉页脚栏位等未展开字段。 */
+    val rawLayoutJson: String? = null,
+    /** rawLayoutJson 所属排版格式：MD3 或 ARC。 */
+    val rawLayoutKind: AppKind? = null,
 ) {
     fun isEmpty(): Boolean =
         light == ReaderMode() && dark == ReaderMode() && fontSize == null && lineSpacing == null &&
             paragraphSpacing == null && bold == null && paddingLeft == null && paddingRight == null &&
             letterSpacing == null && paragraphIndent == null && titleMode == null && titleSize == null &&
-            titleSizeRelative == null && titleBold == null && pageAnim == null
+            titleSizeRelative == null && titleBold == null && pageAnim == null && rawLayoutJson == null &&
+            textWeight == null && titleWeight == null && underlineMode == null
 }
 
 /** 主题携带的图片/字体资源，值为主题目录内的文件名。 */
@@ -128,6 +159,10 @@ data class UnifiedTheme(
     val containerBgOpacity: Int? = null,
     /** 卡片容器不透明度 0..100（MD3 containerOpacity）。 */
     val containerOpacity: Int? = null,
+    /** 原始导入包文件名（用于把原始主题包交给高精度转换引擎，避免 IR 往返丢失高亮规则等细节）。 */
+    val sourceFileName: String? = null,
+    /** 原始 MD3 主题 manifest.config 的 themeMode（"0" 跟随系统 / "1" 仅日间 / "2" 仅夜间）。 */
+    val themeModeHint: String? = null,
 )
 
 /** 转换产物。 */
@@ -150,8 +185,11 @@ data class InboxLink(
     val kind: LinkKind,
     val title: String,
     val hint: String,
+    /** 分享提取码/密码（从 URL 的 pwd 参数或分享文案“提取码：xxxx”中自动识别）。 */
+    val password: String? = null,
 )
 
 enum class LinkKind {
-    DIRECT_FILE, LEGADO_SCHEME, BAIDU, QUARK, XUNLEI, ALIYUN, PAN123, LANZOU, OTHER
+    DIRECT_FILE, LEGADO_SCHEME, BAIDU, QUARK, XUNLEI, ALIYUN, PAN123, LANZOU, OTHER,
+    UC, LANZOU_YX, C189, C139, PAN115, FEIJIPAN, FEISHU,
 }
