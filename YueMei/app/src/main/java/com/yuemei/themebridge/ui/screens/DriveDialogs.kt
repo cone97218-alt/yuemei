@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -65,6 +67,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.yuemei.themebridge.AppViewModel
 import com.yuemei.themebridge.DriveBrowserState
 import com.yuemei.themebridge.UiState
+import com.yuemei.themebridge.WebDownloadTask
 import com.yuemei.themebridge.model.LinkKind
 import com.yuemei.themebridge.net.drive.BROWSER_UA
 import com.yuemei.themebridge.net.drive.CookieVault
@@ -80,7 +83,7 @@ import com.yuemei.themebridge.ui.widget.LoginViewportView
 @Composable
 fun DriveBrowserHost(state: UiState, vm: AppViewModel) {
     state.driveBrowser?.let { db -> DriveBrowserDialog(db, vm) }
-    state.webViewOverlay?.let { ov -> WebViewOverlayDialog(ov.url, ov.title, ov.kind, ov.forLogin, ov.message, vm) }
+    state.webViewOverlay?.let { ov -> WebViewOverlayDialog(ov.url, ov.title, ov.kind, ov.forLogin, ov.message, state.webDownloads, vm) }
     if (state.passwordPrompt != null) {
         val prompt = state.passwordPrompt!!
         var pwd by remember(prompt.fileName) { mutableStateOf("") }
@@ -340,6 +343,14 @@ private class NetdiskJsBridge(private val cb: BridgeCallbacks) {
     }
 }
 
+private data class JsDialogState(
+    val title: String,
+    val message: String,
+    val showCancel: Boolean,
+    val onOk: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun WebViewOverlayDialog(
@@ -348,8 +359,10 @@ private fun WebViewOverlayDialog(
     kind: LinkKind,
     forLogin: Boolean,
     message: String,
+    tasks: List<WebDownloadTask>,
     vm: AppViewModel,
 ) {
+    var jsDialog by remember { mutableStateOf<JsDialogState?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var viewportRef by remember { mutableStateOf<LoginViewportView?>(null) }
     var currentUrl by remember { mutableStateOf(initialUrl) }
@@ -452,10 +465,13 @@ private fun WebViewOverlayDialog(
                     )
                 }
                 Text(
-                    message.ifBlank { if (forLogin) "登录后点右上角完成" else "在网页中点击下载，自动导入" },
+                    message.ifBlank { if (forLogin) "登录后点右上角完成" else "在网页里点文件即可下载，可连续点多个；进度和结果会显示在下方，不用关闭本页" },
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp), lineHeight = 16.sp,
                 )
+                if (!forLogin && tasks.isNotEmpty()) {
+                    WebDownloadPanel(tasks = tasks, onClear = { vm.clearFinishedWebDownloads() })
+                }
                 if (forLogin && kind == LinkKind.BAIDU) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
@@ -605,6 +621,25 @@ private fun WebViewOverlayDialog(
                                 return false
                             }
                         }
+                        wv.webChromeClient = object : WebChromeClient() {
+                            override fun onJsAlert(view: WebView?, url: String?, msg: String?, result: JsResult?): Boolean {
+                                jsDialog = JsDialogState(
+                                    title = "网页提示", message = msg.orEmpty(), showCancel = false,
+                                    onOk = { result?.confirm(); jsDialog = null },
+                                    onCancel = { result?.cancel(); jsDialog = null },
+                                )
+                                return true
+                            }
+
+                            override fun onJsConfirm(view: WebView?, url: String?, msg: String?, result: JsResult?): Boolean {
+                                jsDialog = JsDialogState(
+                                    title = "网页提示", message = msg.orEmpty(), showCancel = true,
+                                    onOk = { result?.confirm(); jsDialog = null },
+                                    onCancel = { result?.cancel(); jsDialog = null },
+                                )
+                                return true
+                            }
+                        }
                         wv.setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                             vm.onWebViewDownloadCaptured(url, userAgent, contentDisposition, mimeType)
                         })
@@ -630,6 +665,66 @@ private fun WebViewOverlayDialog(
                             webViewRef = null
                         }
                     }
+                }
+            }
+        }
+    }
+
+    jsDialog?.let { d ->
+        AlertDialog(
+            onDismissRequest = { d.onCancel() },
+            title = { Text(d.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = { Text(d.message, fontSize = 13.sp, lineHeight = 19.sp) },
+            confirmButton = { TextButton(onClick = { d.onOk() }) { Text("确定") } },
+            dismissButton = if (d.showCancel) {
+                { TextButton(onClick = { d.onCancel() }) { Text("取消") } }
+            } else null,
+        )
+    }
+}
+
+@Composable
+private fun WebDownloadPanel(tasks: List<WebDownloadTask>, onClear: () -> Unit) {
+    val activeCount = tasks.count { it.active }
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (activeCount > 0) "网页下载中（$activeCount 个进行中）" else "网页下载记录",
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (tasks.any { !it.active }) {
+                    TextButton(onClick = onClear, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                        Text("清除已完成", fontSize = 10.sp)
+                    }
+                }
+            }
+            // 只展示最近 3 条，进行中的优先，避免挤占网页区域
+            val shown = (tasks.filter { it.active } + tasks.filterNot { it.active }.takeLast(2)).distinctBy { it.id }.takeLast(3)
+            for (t in shown) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when (t.status) {
+                        "done" -> Icon(Icons.Default.Check, contentDescription = "完成", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                        "failed" -> Text("!", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                        else -> CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp)
+                    }
+                    val line = when (t.status) {
+                        "done" -> "${t.name} · ${t.detail.ifBlank { "已导入" }}"
+                        "failed" -> "${t.name} · 失败：${t.detail}"
+                        "importing" -> "${t.name} · 解析导入中…"
+                        "queued" -> "${t.name} · 排队中…"
+                        else -> "${t.name} · 正在下载 ${t.progressText}".trim()
+                    }
+                    Text(
+                        line, fontSize = 10.5.sp,
+                        color = if (t.status == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }

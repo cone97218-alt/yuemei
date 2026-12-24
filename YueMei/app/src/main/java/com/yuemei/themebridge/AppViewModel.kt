@@ -51,6 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +80,8 @@ data class UiState(
     val updateBytes: Long = 0L,
     val driveBrowser: DriveBrowserState? = null,
     val webViewOverlay: WebViewOverlayState? = null,
+    /** 内置网页里点文件触发的下载任务（在网页弹窗里显示进度，不用关掉网页）。 */
+    val webDownloads: List<WebDownloadTask> = emptyList(),
     val passwordPrompt: PasswordPromptState? = null,
     val inspect: InspectSummary? = null,
     val redMapping: RedMappingState? = null,
@@ -153,6 +156,18 @@ data class PasswordPromptState(
     val fileName: String,
     val message: String,
 )
+
+data class WebDownloadTask(
+    val id: String,
+    val name: String,
+    val url: String,
+    /** queued / downloading / importing / done / failed */
+    val status: String,
+    val progressText: String = "",
+    val detail: String = "",
+) {
+    val active: Boolean get() = status == "queued" || status == "downloading" || status == "importing"
+}
 
 class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
@@ -841,7 +856,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun openWebViewDownload(url: String, title: String, kind: LinkKind, message: String = "") {
         _state.update {
-            it.copy(webViewOverlay = WebViewOverlayState(url, title, kind, forLogin = false, message = message.ifBlank { "在网页中点击下载，自动导入" }))
+            it.copy(webViewOverlay = WebViewOverlayState(url, title, kind, forLogin = false, message = message.ifBlank { "在网页里点文件即可下载，可连续点多个；进度和结果会显示在下方，不用关闭本页" }))
         }
     }
 
@@ -930,24 +945,62 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 内置网页 DownloadListener 捕获到下载地址。 */
+    private val webDownloadMutex = kotlinx.coroutines.sync.Mutex()
+
+    private fun updateWebDownload(id: String, transform: (WebDownloadTask) -> WebDownloadTask) {
+        _state.update { st ->
+            st.copy(webDownloads = st.webDownloads.map { if (it.id == id) transform(it) else it })
+        }
+    }
+
+    fun clearFinishedWebDownloads() {
+        _state.update { st -> st.copy(webDownloads = st.webDownloads.filter { it.active }) }
+    }
+
+    /**
+     * 内置网页 DownloadListener 捕获到下载地址。
+     * 不再关闭网页：下载在后台排队执行，进度/结果直接显示在网页弹窗里的任务面板中，
+     * 用户可以留在百度页面里连续点下一个文件。关掉弹窗后下载也会继续，完成时用全局提示告知。
+     */
     fun onWebViewDownloadCaptured(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
         val ov = _state.value.webViewOverlay ?: return
-        viewModelScope.launch {
-            _state.update { it.copy(webViewOverlay = null, busy = "正在下载…") }
-            try {
-                val file = withContext(Dispatchers.IO) {
-                    DriveManager.downloadFromWebView(app, ov.kind, url, userAgent, contentDisposition, mimeType, File(repo.inboxDir, "netdisk")) { done, total ->
-                        _state.update {
-                            it.copy(busy = "正在下载 ${fileNameSafe(contentDisposition, url)}：${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}")
-                        }
+        val kind = ov.kind
+        // 同一链接还在排队/下载中时不重复入队（部分网页会连续回调两次）
+        if (_state.value.webDownloads.any { it.url == url && it.active }) return
+        val taskName = fileNameSafe(contentDisposition, url)
+        val id = "wd_" + System.currentTimeMillis() + "_" + (0..999).random()
+        val task = WebDownloadTask(id = id, name = taskName, url = url, status = "queued", progressText = "排队中…")
+        _state.update { st ->
+            val active = st.webDownloads.filter { it.active }
+            val finished = st.webDownloads.filterNot { it.active }.takeLast(6)
+            st.copy(webDownloads = (active + finished + task).takeLast(12))
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            webDownloadMutex.withLock {
+                updateWebDownload(id) { it.copy(status = "downloading", progressText = "准备下载…") }
+                try {
+                    val file = DriveManager.downloadFromWebView(app, kind, url, userAgent, contentDisposition, mimeType, File(repo.inboxDir, "netdisk")) { done, total ->
+                        val text = formatSizeText(done) + if (total > 0) " / " + formatSizeText(total) else ""
+                        updateWebDownload(id) { it.copy(progressText = text) }
                     }
+                    updateWebDownload(id) { it.copy(status = "importing", name = file.name, progressText = "解析导入中…") }
+                    val bytes = file.readBytes()
+                    val added = runCatching { repo.importBytes(file.name, bytes) }
+                    val list = repo.themes()
+                    added.onSuccess { themesAdded ->
+                        val names = themesAdded.joinToString("、") { "${it.name}（${it.source.short}）" }
+                        updateWebDownload(id) { it.copy(status = "done", progressText = "", detail = "已导入：$names") }
+                        _state.update { it.copy(themes = list, message = "网页下载完成，已导入：$names") }
+                    }.onFailure { err ->
+                        val msg = err.message ?: "解析失败"
+                        updateWebDownload(id) { it.copy(status = "failed", progressText = "", detail = msg) }
+                        _state.update { it.copy(themes = list, message = "网页下载完成但导入失败：$msg") }
+                    }
+                } catch (e: Exception) {
+                    val msg = e.message ?: e.javaClass.simpleName.ifBlank { "未知错误" }
+                    updateWebDownload(id) { it.copy(status = "failed", progressText = "", detail = msg) }
+                    _state.update { it.copy(message = "网页下载失败：$msg。可重试或点「浏览器」") }
                 }
-                val bytes = withContext(Dispatchers.IO) { file.readBytes() }
-                _state.update { it.copy(busy = null, message = "正在导入 ${file.name}") }
-                importFiles(listOf(file.name to bytes))
-            } catch (e: Exception) {
-                _state.update { it.copy(busy = null, message = "网页下载失败：" + (e.message ?: "未知错误") + "。可重试或点「浏览器打开」") }
             }
         }
     }

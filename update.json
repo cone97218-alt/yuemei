@@ -1,14 +1,14 @@
 {
-  "versionCode": 27,
-  "versionName": "1.16.1",
+  "versionCode": 28,
+  "versionName": "1.16.2",
   "publishedAt": "2026-12-24",
-  "notes": "【修复预览底栏图标全消失】上一版给 SVG 图标加了光栅化，但部分 SVG（含 currentColor 等写法）会渲染成透明空白位图，把原本的兜底图标也盖掉了；现在会检查渲染结果，空白或失败一律回退内置图标，并兼容 currentColor。\n【百度批量下载修复】转存改用当前登录账号的 bdstoken（gettemplatevariable 获取，失效自动刷新重试一次），修复转存失败；所有错误都会显示具体原因（errno / HTTP 状态 / 响应片段），不再只显示「转存null」。\n【百度批量下载提速】目录展开改为 5 路并发并写入目录缓存；批量转存失败自动拆半定位问题文件，登录失效/空间不足立即停止，不再空转 110 次；块内 3 个文件并发下载，去掉每个文件多余的探测请求（约 3 倍提速）；列表支持自动翻页，超过 100 个文件的目录不再漏文件。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.1.apk",
+  "notes": "【内置网页下载优化】在网页里点文件下载后不再关闭网页：下载改为后台排队，网页弹窗顶部新增下载任务面板，实时显示「正在下载 / 已导入 / 失败」与进度，可以留在百度页面里连续点下一个文件；关掉弹窗下载也会继续，完成后有提示。\n【网页弹窗空白条修复】为内置网页补上 JS 弹窗（alert / confirm）处理，百度页面的提示（例如批量下载报错）会以正常弹窗文字显示，不再出现很宽很矮的空白条。\n【说明】网页版百度批量下载失败是百度网页自身的限制（页面脚本报错），App 无法绕过；建议继续单个点击下载。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.2.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.1.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.16.1.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.16.1.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.16.1/yuemei-1.16.1.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.2.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.16.2.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.16.2.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.16.2/yuemei-1.16.2.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }
