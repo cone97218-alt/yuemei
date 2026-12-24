@@ -11,6 +11,10 @@ import com.yuemei.themebridge.format.ZipUtils
 import com.yuemei.themebridge.format.b64Encode
 import com.yuemei.themebridge.format.parseJson
 import com.yuemei.themebridge.model.AppKind
+import com.yuemei.themebridge.model.ModeColors
+import com.yuemei.themebridge.model.UnifiedTheme
+import com.yuemei.themebridge.net.LocalShareServer
+import com.yuemei.themebridge.net.Md3Handoff
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -760,6 +764,65 @@ class ConversionTest {
             assertTrue(manifest.getJSONObject("config").getBoolean("enableDeepPersonalization"))
             assertEquals("12", manifest.getJSONObject("config").getString("appTheme"))
         }
+    }
+
+    @Test
+    fun md3Handoff_colorsJson_matchesMd3ThemeConfigFormat() {
+        val theme = UnifiedTheme(
+            id = "t1", name = "测试",
+            light = ModeColors(
+                primary = "#FF4E7A5B", secondary = "#FFD97757", background = "#FFF3F7EE",
+                bottomBar = "#FFE3EDDD", surface = "#FFFAFFF7", onBackground = "#FF2F3A2E",
+            ),
+            dark = ModeColors(
+                primary = "#FF8FD6BF", secondary = "#FFF0A070", background = "#FF1C1917",
+                bottomBar = "#FF292524", surface = "#FF312E2B", onBackground = "#FFFAF9F6",
+            ),
+        )
+        val arr = parseJson(Md3Handoff.colorsJson(theme)) as JSONArray
+        assertEquals(2, arr.length())
+        val day = arr.getJSONObject(0)
+        assertEquals("测试", day.getString("themeName"))
+        assertEquals(false, day.getBoolean("isNightTheme"))
+        assertEquals("#FF4E7A5B", day.getString("primaryColor"))
+        assertEquals("#FFD97757", day.getString("accentColor"))
+        assertEquals("#FFF3F7EE", day.getString("backgroundColor"))
+        assertEquals("#FFE3EDDD", day.getString("bottomBackground"))
+        assertTrue(day.isNull("backgroundImgPath"))
+        assertEquals(0, day.getInt("backgroundImgBlur"))
+        val night = arr.getJSONObject(1)
+        assertEquals("测试 夜间", night.getString("themeName"))
+        assertTrue(night.getBoolean("isNightTheme"))
+        assertEquals("#FF1C1917", night.getString("backgroundColor"))
+        // MD3 用 toColorInt() 校验颜色：必须是 #RRGGBB 或 #AARRGGBB
+        val hex = Regex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            for (k in listOf("primaryColor", "accentColor", "backgroundColor", "bottomBackground")) {
+                assertTrue("$k=${o.getString(k)}", hex.matches(o.getString(k)))
+            }
+        }
+    }
+
+    @Test
+    fun localShareServer_servesRegisteredFile_and404() {
+        val bytes = "{\"hello\":1}".toByteArray()
+        val session = LocalShareServer.serve(
+            listOf(LocalShareServer.Entry("a.json", bytes, "application/json")),
+            idleMillis = 5_000,
+        )
+        val conn = java.net.URL("${session.baseUrl}/a.json").openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 5000
+        conn.readTimeout = 5000
+        assertEquals(200, conn.responseCode)
+        assertEquals("application/json", conn.contentType.substringBefore(';'))
+        assertTrue(conn.inputStream.use { it.readBytes() }.contentEquals(bytes))
+        conn.disconnect()
+        val miss = java.net.URL("${session.baseUrl}/missing").openConnection() as java.net.HttpURLConnection
+        miss.connectTimeout = 5000
+        miss.readTimeout = 5000
+        assertEquals(404, miss.responseCode)
+        miss.disconnect()
     }
 
     @Test
