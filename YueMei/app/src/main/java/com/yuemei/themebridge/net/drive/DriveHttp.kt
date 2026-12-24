@@ -3,6 +3,7 @@ package com.yuemei.themebridge.net.drive
 import android.content.Context
 import android.net.Uri
 import android.webkit.CookieManager
+import com.yuemei.themebridge.model.LinkKind
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -181,6 +182,25 @@ object CookieVault {
                     cs.absorb(attrs, root)
                 }
             }
+        }
+    }
+
+    /**
+     * 与 Orange 一致：先 flush CookieManager，再逐个读取该网盘所有相关域名的 Cookie 合并去重写入 CookieStore。
+     * 这样 passport / pan / baidu.com 等域下的登录 Cookie 都能完整保存。
+     */
+    fun syncFromWebViewAll(kind: LinkKind, cs: CookieStore) {
+        runCatching { CookieManager.getInstance().flush() }
+        val cm = CookieManager.getInstance()
+        for (url in DriveManager.cookieDomains(kind)) {
+            val raw = runCatching { cm.getCookie(url) }.getOrNull()?.trim().orEmpty()
+            if (raw.isEmpty()) continue
+            val host = runCatching { Uri.parse(url).host }.getOrNull().orEmpty()
+            if (host.isEmpty()) continue
+            val root = host.split('.').takeLast(2).joinToString(".")
+            val attrs = raw.split(';').map { it.trim() }.filter { it.contains('=') }
+                .map { "$it; Domain=.$root; Path=/" }
+            if (attrs.isNotEmpty()) cs.absorb(attrs, root)
         }
     }
 

@@ -2,11 +2,16 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.15.0，约 9.7 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.15.1，约 9.7 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - 样例主题：[samples/](samples/)
 
+
+## v1.15.1 更新
+
+- 百度登录改为 Orange 同款：桌面 UA 打开 pan.baidu.com 网页版登录，375×675 视口 + 拖动/双指缩放 + 「定位登录区域/完整网页」切换，自动点「短信/账号登录」标签，另保留手机版短信/密码登录入口。
+- Cookie 采集改为遍历全部相关域名合并去重（对齐 Orange），登录校验规则同步对齐。
 
 ## v1.15.0 更新
 

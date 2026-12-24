@@ -673,7 +673,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun openNetdiskLogin(kind: LinkKind, returnLink: InboxLink? = null) {
         val url = DriveManager.loginUrlFor(kind)
-        val hint = if (kind == LinkKind.BAIDU) "用手机号收短信验证码登录百度账号，登录成功会自动完成" else "登录后点右上角「完成登录」"
+        val hint = if (kind == LinkKind.BAIDU) "在登录框里切到「短信登录」或「账号登录」，登录成功会自动完成" else "登录后点右上角「完成登录」"
         _state.update {
             it.copy(webViewOverlay = WebViewOverlayState(url, if (kind == LinkKind.BAIDU) "百度账号登录" else "登录", kind, forLogin = true, message = hint))
         }
@@ -694,6 +694,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         val ov = _state.value.webViewOverlay ?: return
         CookieVault.save(app, DriveManager.vaultKey(ov.kind), run {
             val cs = CookieVault.load(app, DriveManager.vaultKey(ov.kind))
+            CookieVault.syncFromWebViewAll(ov.kind, cs)
             CookieVault.syncFromWebView(url, cs)
             cs
         })
@@ -743,11 +744,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun finishWebViewLogin() {
         val ov = _state.value.webViewOverlay ?: return
         val cs = CookieVault.load(app, DriveManager.vaultKey(ov.kind))
+        CookieVault.syncFromWebViewAll(ov.kind, cs)
         CookieVault.syncFromWebView(ov.url, cs)
-        if (ov.kind == LinkKind.BAIDU) {
-            CookieVault.syncFromWebView("https://pan.baidu.com/", cs)
-            CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
-        }
         CookieVault.save(app, DriveManager.vaultKey(ov.kind), cs)
         val logged = DriveManager.loggedIn(ov.kind, cs)
         _state.update { it.copy(webViewOverlay = null, message = if (logged) "已登录" else "已保存登录") }
@@ -760,9 +758,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** 网页里检测到登录成功（拿到 BDUSS 等 Cookie）时自动调用：保存登录态并刷新。 */
     fun onLoginDetected(kind: LinkKind) {
         val cs = CookieVault.load(app, DriveManager.vaultKey(kind))
-        CookieVault.syncFromWebView("https://pan.baidu.com/", cs)
-        CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
-        CookieVault.syncFromWebView("https://baidu.com/", cs)
+        CookieVault.syncFromWebViewAll(kind, cs)
         CookieVault.save(app, DriveManager.vaultKey(kind), cs)
         _state.update { it.copy(webViewOverlay = null, message = "已登录") }
         sysToast("已登录")

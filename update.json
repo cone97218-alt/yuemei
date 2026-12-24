@@ -1,14 +1,14 @@
 {
-  "versionCode": 24,
-  "versionName": "1.15.0",
+  "versionCode": 25,
+  "versionName": "1.15.1",
   "publishedAt": "2026-12-24",
-  "notes": "【百度登录自动完成】网页里一旦检测到登录成功（拿到 BDUSS）立即自动保存并关闭，提示「已登录」；登录页显示「已登录」标签；登录成功后不再加载桌面版网盘首页，避免长时间白屏。\n【已登录状态显示】网盘浏览弹窗与导入页链接卡片上的登录按钮会显示「已登录」；已登录时弹窗提示可直接点文件下载。\n【修复点击文件白屏/接口受限】未登录时不再自动跳到百度移动分享页（只会白屏/引导下载 App），改为在弹窗内提示先登录；已登录优先走「临时转存 → filemetas/locatedownload/PCS」下载，并自动刷新 bdstoken、兼容临时目录已存在、缩短探测超时提速；下载失败原因直接显示在弹窗里。\n【批量下载】文件夹内点「批量」→ 勾选或全选 →「下载所选」，逐个下载并自动导入主题库，显示进度、可随时停止，结束后汇总成功/失败数量。\n【界面显示修复】网盘浏览弹窗与内置网页加上系统导航栏/键盘安全区，底部按钮不再被遮挡；网页下载百度改用桌面 UA 并拦截「下载百度网盘 App」的引导链接与 apk。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.15.0.apk",
+  "notes": "【百度登录改为 Orange 同款方案】百度登录默认打开网盘网页版 pan.baidu.com（桌面 UA），页面自带扫码/账号密码/短信登录；WebView 按 375×675 视口渲染，可拖动、双指缩放，并支持一键「定位登录区域 / 完整网页」。\n【自动切到短信/账号登录】页面加载后自动尝试点击「短信登录 / 账号登录」标签；顶部同时保留「短信验证码登录」「账号密码登录」按钮（切到手机版页面），以及「网页版登录」切回。\n【Cookie 采集对齐 Orange】登录检测与保存改为遍历该网盘全部相关域名（百度：baidu.com / passport / yun / pan / wappass）合并去重，先 flush CookieManager；登录校验规则也与 Orange 一致（BDUSS、__pus/__puus/__kps/__uid 等）。\n【其他】夸克/UC 登录同样使用桌面 UA；网页下载继续用桌面 UA 并拦截下载 App 的引导地址。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.15.1.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.15.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.15.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.15.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.15.0/yuemei-1.15.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.15.1.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.15.1.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.15.1.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.15.1/yuemei-1.15.1.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

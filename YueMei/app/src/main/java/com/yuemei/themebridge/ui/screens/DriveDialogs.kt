@@ -74,6 +74,7 @@ import com.yuemei.themebridge.ui.components.Caption
 import com.yuemei.themebridge.ui.components.GhostButton
 import com.yuemei.themebridge.ui.components.PrimaryButton
 import com.yuemei.themebridge.ui.components.TonalButton
+import com.yuemei.themebridge.ui.widget.LoginViewportView
 
 @Composable
 fun DriveBrowserHost(state: UiState, vm: AppViewModel) {
@@ -337,27 +338,44 @@ private fun WebViewOverlayDialog(
     vm: AppViewModel,
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var viewportRef by remember { mutableStateOf<LoginViewportView?>(null) }
     var currentUrl by remember { mutableStateOf(initialUrl) }
     val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val initiallyLogged = remember(kind, forLogin) { forLogin && DriveManager.isLoggedIn(appCtx, kind) }
     var loggedIn by remember { mutableStateOf(initiallyLogged) }
     // 已经登录过（用户主动点进来切换账号）时不自动关闭
     var loginHandled by remember { mutableStateOf(initiallyLogged) }
+    // 百度登录：默认用桌面网页版（Orange 同款），可切到手机版短信/密码登录页
+    var desktopMode by remember(kind, forLogin) { mutableStateOf(forLogin && kind == LinkKind.BAIDU) }
+    var fullView by remember { mutableStateOf(false) }
+    var defaultUa by remember { mutableStateOf("") }
+
+    fun switchBaiduMode(desktop: Boolean) {
+        val wv = webViewRef ?: return
+        desktopMode = desktop
+        if (desktop) {
+            wv.settings.userAgentString = BROWSER_UA
+            viewportRef?.useDesktopPage()
+            wv.loadUrl("https://pan.baidu.com/")
+        }
+    }
+
+    fun switchBaiduMobile(url: String) {
+        val wv = webViewRef ?: return
+        desktopMode = false
+        if (defaultUa.isNotBlank()) wv.settings.userAgentString = defaultUa
+        viewportRef?.useFullPage()
+        wv.loadUrl(url)
+    }
 
     // 登录模式：定时检查 Cookie，一旦检测到登录态（如百度 BDUSS）立即自动完成登录并关闭网页
     LaunchedEffect(forLogin, kind) {
         if (!forLogin || initiallyLogged) return@LaunchedEffect
         while (!loginHandled) {
-            delay(800)
+            delay(700)
             val wv = webViewRef ?: continue
             val cs = CookieVault.load(wv.context, DriveManager.vaultKey(kind))
-            runCatching {
-                CookieVault.syncFromWebView(wv.url ?: currentUrl, cs)
-                if (kind == LinkKind.BAIDU) {
-                    CookieVault.syncFromWebView("https://pan.baidu.com/", cs)
-                    CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
-                }
-            }
+            runCatching { CookieVault.syncFromWebViewAll(kind, cs) }
             if (DriveManager.loggedIn(kind, cs)) {
                 loggedIn = true
                 loginHandled = true
@@ -389,6 +407,11 @@ private fun WebViewOverlayDialog(
                         Icon(Icons.Default.Close, contentDescription = "关闭网页")
                     }
                     Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (forLogin && kind == LinkKind.BAIDU && desktopMode) {
+                        TextButton(onClick = { viewportRef?.toggleFocus() }) {
+                            Text(if (fullView) "定位登录区域" else "完整网页", fontSize = 12.sp)
+                        }
+                    }
                     if (forLogin && loggedIn) {
                         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
                             Text(
@@ -406,11 +429,8 @@ private fun WebViewOverlayDialog(
                             val wv = webViewRef
                             if (wv != null) {
                                 val cs = CookieVault.load(wv.context, DriveManager.vaultKey(kind))
+                                CookieVault.syncFromWebViewAll(kind, cs)
                                 CookieVault.syncFromWebView(wv.url ?: currentUrl, cs)
-                                if (kind == LinkKind.BAIDU) {
-                                    CookieVault.syncFromWebView("https://pan.baidu.com/", cs)
-                                    CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
-                                }
                                 CookieVault.save(wv.context, DriveManager.vaultKey(kind), cs)
                             }
                             if (forLogin) vm.finishWebViewLogin() else vm.closeWebViewOverlay()
@@ -431,16 +451,25 @@ private fun WebViewOverlayDialog(
                     ) {
                         GhostButton(
                             text = "短信验证码登录",
-                            onClick = { webViewRef?.loadUrl(DriveManager.BAIDU_SMS_LOGIN) },
+                            onClick = { switchBaiduMobile(DriveManager.BAIDU_SMS_LOGIN) },
                             modifier = Modifier.weight(1f),
                             height = 32.dp,
                         )
-                        GhostButton(
-                            text = "账号密码登录",
-                            onClick = { webViewRef?.loadUrl(DriveManager.BAIDU_PASSWORD_LOGIN) },
-                            modifier = Modifier.weight(1f),
-                            height = 32.dp,
-                        )
+                        if (desktopMode) {
+                            GhostButton(
+                                text = "账号密码登录",
+                                onClick = { switchBaiduMobile(DriveManager.BAIDU_PASSWORD_LOGIN) },
+                                modifier = Modifier.weight(1f),
+                                height = 32.dp,
+                            )
+                        } else {
+                            GhostButton(
+                                text = "网页版登录",
+                                onClick = { switchBaiduMode(true) },
+                                modifier = Modifier.weight(1f),
+                                height = 32.dp,
+                            )
+                        }
                     }
                 }
 
@@ -469,9 +498,13 @@ private fun WebViewOverlayDialog(
                             builtInZoomControls = true
                             displayZoomControls = false
                             setSupportMultipleWindows(false)
+                            javaScriptCanOpenWindowsAutomatically = true
                             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                            // 百度分享页的移动版只有“打开百度 App”广告；网页下载改用桌面 UA 才会出现真正的下载按钮
-                            if (kind == LinkKind.BAIDU && !forLogin) userAgentString = BROWSER_UA
+                        }
+                        defaultUa = wv.settings.userAgentString
+                        // 与 Orange 一致：百度/夸克/UC 登录与百度网页下载使用桌面 UA
+                        if (DriveManager.needsDesktopUa(kind) && (forLogin || kind == LinkKind.BAIDU)) {
+                            wv.settings.userAgentString = BROWSER_UA
                         }
                         wv.addJavascriptInterface(NetdiskJsBridge(bridge), "YmNetdiskBridge")
 
@@ -490,14 +523,15 @@ private fun WebViewOverlayDialog(
                                     currentUrl = url
                                     vm.onOverlayPageFinished(url)
                                     if (forLogin && kind == LinkKind.BAIDU) {
-                                        // 如果页面落在百度 App 一键登录引导页，自动切到短信验证码 / 账号登录
+                                        // 桌面登录页默认停在扫码，自动点一下“短信登录 / 账号登录”标签；手机页落在百度 App 引导页时也自动切换
                                         view?.evaluateJavascript(
                                             """
                                             (function(){
                                               function trySwitch(){
                                                 try {
-                                                  if (location.pathname.indexOf('sms_login_new') >= 0 || location.pathname.indexOf('password_login') >= 0) return;
-                                                  var kws = ['短信验证码登录','账号密码登录','其他登录方式','其他方式登录','境内账号登录','账号登录','密码登录'];
+                                                  var mobile = location.pathname.indexOf('sms_login_new') >= 0 || location.pathname.indexOf('password_login') >= 0;
+                                                  if (mobile) return;
+                                                  var kws = ['短信登录','短信验证码登录','账号密码登录','账号登录','其他登录方式','其他方式登录','境内账号登录','密码登录'];
                                                   var els = document.querySelectorAll('a,span,div,button,li,p');
                                                   for (var i=0;i<els.length;i++){
                                                     var el = els[i];
@@ -510,8 +544,9 @@ private fun WebViewOverlayDialog(
                                                   }
                                                 } catch(e) {}
                                               }
-                                              setTimeout(trySwitch, 600);
-                                              setTimeout(trySwitch, 1800);
+                                              setTimeout(trySwitch, 1200);
+                                              setTimeout(trySwitch, 2600);
+                                              setTimeout(trySwitch, 4500);
                                             })();
                                             """.trimIndent(), null
                                         )
@@ -561,7 +596,14 @@ private fun WebViewOverlayDialog(
                             vm.onWebViewDownloadCaptured(url, userAgent, contentDisposition, mimeType)
                         })
                         wv.loadUrl(initialUrl)
-                        wv
+                        if (forLogin && kind == LinkKind.BAIDU) {
+                            val container = LoginViewportView(ctx, wv) { isFull -> fullView = isFull }
+                            viewportRef = container
+                            container.post { if (desktopMode) container.useDesktopPage() else container.useFullPage() }
+                            container
+                        } else {
+                            wv
+                        }
                     },
                     modifier = Modifier.fillMaxSize(),
                 )

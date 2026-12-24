@@ -28,8 +28,25 @@ object DriveManager {
     /** 百度账号密码登录页（备用）。 */
     const val BAIDU_PASSWORD_LOGIN = "https://wappass.baidu.com/passport/password_login?tpl=mn&u=$BAIDU_LOGIN_REDIRECT"
 
+    /** 与 Orange 一致：百度/夸克/UC 的登录网页用桌面 UA 才能正常显示登录表单。 */
+    fun needsDesktopUa(kind: LinkKind): Boolean = kind == LinkKind.BAIDU || kind == LinkKind.QUARK || kind == LinkKind.UC
+
+    /** 登录页收集 Cookie 时要读取的域名（与 Orange 的域名表一致）。 */
+    fun cookieDomains(kind: LinkKind): List<String> = when (kind) {
+        LinkKind.BAIDU -> listOf("https://baidu.com", "https://passport.baidu.com", "https://yun.baidu.com", "https://pan.baidu.com", "https://wappass.baidu.com")
+        LinkKind.QUARK -> listOf("https://quark.cn", "https://pan.quark.cn", "https://drive.quark.cn", "https://drive-pc.quark.cn", "https://uop.quark.cn", "https://account.quark.cn")
+        LinkKind.UC -> listOf("https://uc.cn", "https://drive.uc.cn", "https://fast.uc.cn", "https://pc-api.uc.cn", "https://open-api-drive.uc.cn", "https://passport.uc.cn")
+        LinkKind.XUNLEI -> listOf("https://pan.xunlei.com", "https://xunlei.com", "https://xluser-ssl.xunlei.com")
+        LinkKind.ALIYUN -> listOf("https://alipan.com", "https://www.alipan.com", "https://aliyundrive.com", "https://www.aliyundrive.com")
+        LinkKind.PAN115 -> listOf("https://115.com", "https://webapi.115.com", "https://proapi.115.com", "https://passportapi.115.com", "https://115cdn.com")
+        LinkKind.C189 -> listOf("https://cloud.189.cn", "https://h5.cloud.189.cn", "https://e.189.cn", "https://open.e.189.cn")
+        LinkKind.C139 -> listOf("https://yun.139.com", "https://caiyun.139.com", "https://passport.mcloud.139.com")
+        else -> listOf("https://www.baidu.com")
+    }
+
     fun loginUrlFor(kind: LinkKind): String = when (kind) {
-        LinkKind.BAIDU -> BAIDU_SMS_LOGIN
+        // 与 Orange 相同：百度打开网盘网页版（桌面 UA），页面本身就是登录页（扫码/账号/短信）
+        LinkKind.BAIDU -> "https://pan.baidu.com/"
         LinkKind.QUARK -> "https://pan.quark.cn/"
         LinkKind.UC -> "https://drive.uc.cn/"
         LinkKind.XUNLEI -> "https://pan.xunlei.com/"
@@ -58,15 +75,21 @@ object DriveManager {
         else -> null
     }
 
-    /** 根据 Cookie 判断某个网盘是否已登录。 */
-    fun loggedIn(kind: LinkKind, cs: CookieStore): Boolean = when (kind) {
-        LinkKind.BAIDU -> !cs.get("BDUSS").isNullOrBlank()
-        LinkKind.QUARK, LinkKind.UC -> !cs.get("__pus").isNullOrBlank() || !cs.get("kps").isNullOrBlank()
-        LinkKind.XUNLEI -> !cs.get("xluser-ssl").isNullOrBlank() || !cs.get("access_token").isNullOrBlank()
-        LinkKind.ALIYUN -> !cs.get("access_token").isNullOrBlank() || !cs.get("alipan_token").isNullOrBlank() || !cs.get("token").isNullOrBlank()
-        LinkKind.PAN115 -> !cs.get("UID").isNullOrBlank()
-        LinkKind.C189 -> !cs.get("JSESSIONID").isNullOrBlank()
-        else -> cs.allCookiesString().isNotBlank()
+    /** 根据 Cookie 判断某个网盘是否已登录（校验规则与 Orange 一致）。 */
+    fun loggedIn(kind: LinkKind, cs: CookieStore): Boolean {
+        val all = cs.allCookiesString()
+        if (all.isBlank()) return false
+        fun has(vararg names: String) = names.any { !cs.get(it).isNullOrBlank() }
+        return when (kind) {
+            LinkKind.BAIDU -> has("BDUSS")
+            LinkKind.QUARK, LinkKind.UC -> has("__pus", "__puus", "__kps", "__uid")
+            LinkKind.XUNLEI -> has("xluser-ssl", "xunlei_token", "access_token")
+            LinkKind.ALIYUN -> has("alipan_token", "access_token", "refresh_token")
+            LinkKind.PAN115 -> has("UID") && has("CID") && has("SEID")
+            LinkKind.C189 -> has("COOKIE_LOGIN_USER", "SSOLoginState", "JSESSIONID")
+            LinkKind.C139 -> has("authorization", "ORCHES-C-TOKEN", "c139_auth")
+            else -> true
+        }
     }
 
     fun isLoggedIn(context: Context, kind: LinkKind): Boolean =
