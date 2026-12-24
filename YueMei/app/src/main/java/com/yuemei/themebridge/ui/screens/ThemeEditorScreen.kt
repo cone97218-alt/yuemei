@@ -2,9 +2,11 @@ package com.yuemei.themebridge.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +40,7 @@ import com.yuemei.themebridge.store.ThemeStore
 import com.yuemei.themebridge.ui.components.BookshelfMock
 import com.yuemei.themebridge.ui.components.ColorEditRow
 import com.yuemei.themebridge.ui.components.PrimaryButton
+import com.yuemei.themebridge.ui.components.PhoneFrame
 import com.yuemei.themebridge.ui.components.ReaderMock
 import com.yuemei.themebridge.ui.components.SegmentedControl
 import com.yuemei.themebridge.ui.components.SliderRow
@@ -95,10 +98,14 @@ fun ThemeEditorScreen(
                         SegmentedControl(listOf("light" to "日间", "dark" to "夜间"), if (dark) "dark" else "light", onSelect = { dark = it == "dark" })
                     }
                     Spacer(Modifier.height(8.dp))
-                    if (preview == "shelf") {
-                        BookshelfMock(draft, dark, store, Modifier.fillMaxWidth().height(220.dp))
-                    } else {
-                        ReaderMock(draft, dark, store, Modifier.fillMaxWidth().height(220.dp))
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        PhoneFrame(modifier = Modifier.height(330.dp).aspectRatio(0.5f), dark = dark) {
+                            if (preview == "shelf") {
+                                BookshelfMock(draft, dark, store, Modifier.fillMaxSize(), showChrome = true, cornerRadius = 0.dp)
+                            } else {
+                                ReaderMock(draft, dark, store, Modifier.fillMaxSize(), cornerRadius = 0.dp)
+                            }
+                        }
                     }
                 }
             }

@@ -73,6 +73,13 @@ data class UiState(
     val inspect: InspectSummary? = null,
     val redMapping: RedMappingState? = null,
     val remapResultThemeId: String? = null,
+    val md3Merge: Md3MergeState? = null,
+)
+
+data class Md3MergeState(
+    val themeId: String,
+    val themeName: String,
+    val candidates: List<Pair<String, String>>,
 )
 
 data class InspectSummary(
@@ -152,6 +159,13 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private val driveSessions = LinkedHashMap<String, ShareContext>()
     private val driveFolderKeys = LinkedHashMap<String, String>()
     private val pendingSecretFiles = LinkedHashMap<String, ByteArray>()
+
+    /** 当前前台 Activity 的弱引用：调起系统安装器时优先用它，避免后台启动 Activity 被系统拦截。 */
+    private var hostActivity: java.lang.ref.WeakReference<android.app.Activity>? = null
+
+    fun attachActivity(activity: android.app.Activity) {
+        hostActivity = java.lang.ref.WeakReference(activity)
+    }
 
     /** 已跳到「安装未知应用」授权页，回到 App 后自动继续安装。 */
     private var pendingInstall = false
@@ -599,15 +613,28 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(busy = "正在转换为 ${target.short}…") }
             try {
                 val outcome = withContext(Dispatchers.IO) { repo.convertHighFidelity(theme, target, options) }
-                val firstPkg = outcome.files.firstOrNull { f ->
-                    val n = f.name.lowercase()
-                    n.endsWith(".zip") || n.endsWith(".red") || n.endsWith(".rgshare") || n.endsWith(".rgshare2")
-                }
-                if (firstPkg != null) {
-                    runCatching {
-                        withContext(Dispatchers.IO) {
-                            val f = File(firstPkg.path)
-                            repo.importBytes(f.name, f.readBytes())
+                var savedName: String? = null
+                if (target == AppKind.MD3) {
+                    // MD3 同时产出「应用主题包」与「阅读排版包」，合并成一条记录
+                    val zips = outcome.files.filter { it.name.lowercase().endsWith(".zip") }
+                    val themeFile = zips.firstOrNull { it.name.contains("应用主题") || it.label.contains("应用主题") } ?: zips.firstOrNull()
+                    val layoutFile = zips.firstOrNull { it.name.contains("排版") || it.label.contains("排版") }
+                    if (themeFile != null) {
+                        savedName = withContext(Dispatchers.IO) {
+                            runCatching { repo.saveMd3Bundle(File(themeFile.path), layoutFile?.let { File(it.path) }, theme)?.name }.getOrNull()
+                        }
+                    }
+                } else {
+                    val firstPkg = outcome.files.firstOrNull { f ->
+                        val n = f.name.lowercase()
+                        n.endsWith(".zip") || n.endsWith(".red") || n.endsWith(".rgshare") || n.endsWith(".rgshare2")
+                    }
+                    if (firstPkg != null) {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                val f = File(firstPkg.path)
+                                repo.importBytes(f.name, f.readBytes())
+                            }
                         }
                     }
                 }
@@ -615,7 +642,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         busy = null, themes = list, outcome = outcome, outcomeThemeName = theme.name, outcomeTarget = target,
-                        message = "转换完成，生成 ${outcome.files.size} 个文件",
+                        message = if (savedName != null) "转换完成，已存入主题库：$savedName" else "转换完成，生成 ${outcome.files.size} 个文件",
                     )
                 }
             } catch (e: Exception) {
@@ -821,6 +848,90 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!Md3Handoff.openMd3(app)) toast("没有找到 MD3 版阅读（包名 io.legato.kazusa），请确认已安装")
     }
 
+    // ---------------------------------------------------------------- MD3 主题包 / 排版包
+
+    /** 把 MD3 应用主题包保存到「下载/阅美」（MD3 的主题管理用文件选择器导入）。 */
+    fun exportMd3ThemePackage(theme: UnifiedTheme) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在保存主题包…") }
+            try {
+                val where = withContext(Dispatchers.IO) {
+                    val bytes = repo.store.readAsset(theme.id, theme.md3ThemePkg) ?: throw IllegalStateException("缺少主题包")
+                    val name = ThemeEncoder.safeName(theme.name) + "_MD3应用主题.zip"
+                    Md3Handoff.saveToDownloads(app, name, bytes) ?: throw IllegalStateException("无法写入下载目录")
+                }
+                _state.update { it.copy(busy = null, message = "已保存到 $where，在 MD3 主题管理里选它导入") }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "保存失败：" + (e.message ?: "未知错误")) }
+            }
+        }
+    }
+
+    /** 一键把 MD3 阅读排版包送进 MD3 阅读主题列表。 */
+    fun importMd3LayoutToMd3(theme: UnifiedTheme) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在导入阅读排版…") }
+            val r = try {
+                val zip = withContext(Dispatchers.IO) {
+                    repo.store.readAsset(theme.id, theme.md3LayoutPkg) ?: repo.buildMd3ReadStyleZip(theme)
+                }
+                _state.update { it.copy(busy = null) }
+                if (zip == null) Md3Handoff.Result.Failed("缺少阅读排版包")
+                else Md3Handoff.importReadStyleZip(app, zip)
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null) }
+                Md3Handoff.Result.Failed("导入失败：" + (e.message ?: "未知错误"))
+            }
+            when (r) {
+                is Md3Handoff.Result.Ok -> toast("已发送到 MD3，在阅读页「主题」里选用")
+                is Md3Handoff.Result.Failed -> toast(r.message)
+            }
+        }
+    }
+
+    /** 手动把另一个 MD3 条目合并进来（自动匹配没命中时用）。 */
+    fun openMd3Merge(theme: UnifiedTheme) {
+        val needTheme = theme.md3ThemePkg == null
+        val needLayout = theme.md3LayoutPkg == null
+        val candidates = _state.value.themes.filter { t ->
+            t.id != theme.id && t.source == AppKind.MD3 && (
+                (needTheme && t.md3ThemePkg != null) || (needLayout && t.md3LayoutPkg != null)
+                )
+        }.map { t ->
+            val parts = buildList {
+                if (t.md3ThemePkg != null) add("主题")
+                if (t.md3LayoutPkg != null) add("排版")
+            }.joinToString("+")
+            t.id to "$parts · ${t.name}"
+        }
+        if (candidates.isEmpty()) {
+            toast("没有可合并的其他 MD3 包")
+            return
+        }
+        _state.update { it.copy(md3Merge = Md3MergeState(theme.id, theme.name, candidates)) }
+    }
+
+    fun closeMd3Merge() = _state.update { it.copy(md3Merge = null) }
+
+    fun mergeMd3(sourceId: String) {
+        val st = _state.value.md3Merge ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在合并…", md3Merge = null) }
+            try {
+                val merged = withContext(Dispatchers.IO) { repo.mergeMd3(st.themeId, sourceId) }
+                val list = withContext(Dispatchers.IO) { repo.themes() }
+                _state.update {
+                    it.copy(
+                        busy = null, themes = list,
+                        message = if (merged != null) "已合并" else "这两个条目无法合并",
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "合并失败：" + (e.message ?: "未知错误")) }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- 在线更新
 
     fun checkUpdate(silent: Boolean = false) {
@@ -998,26 +1109,52 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 安装安装包：先用系统 PackageInstaller 会话（系统自己读取安装包，不依赖 content:// 授权）；
-     * 会话失败或 6 秒内没有任何回音时，自动退回 FileProvider + ACTION_VIEW 传统方式。
+     * 安装安装包：优先用 FileProvider + ACTION_VIEW 直接从当前 Activity 打开系统安装器
+     * （最通用的方式，不受后台启动限制）；失败再退回 PackageInstaller 会话。
      */
     private fun launchInstaller(file: File) {
-        viewModelScope.launch {
-            _state.update { it.copy(updateError = null, message = "正在打开安装界面…") }
-            val startedAt = android.os.SystemClock.elapsedRealtime()
-            val err = withContext(Dispatchers.IO) { runCatching { installWithSession(file) }.exceptionOrNull() }
-            if (err != null) {
-                launchInstallerLegacy(file)
-                return@launch
-            }
-            // 等系统回传状态（正常会立刻回 PENDING_USER_ACTION）
-            var waited = 0
-            while (waited < 6000 && lastInstallEventAt < startedAt) {
-                kotlinx.coroutines.delay(150)
-                waited += 150
-            }
-            if (lastInstallEventAt < startedAt) launchInstallerLegacy(file)
+        _state.update { it.copy(updateError = null, message = "正在打开安装界面…") }
+        val ctx = hostActivity?.get()?.takeIf { !it.isFinishing } ?: app
+        val err = startInstallerIntent(ctx, file)
+        if (err == null) {
+            _state.update { it.copy(updateError = null, message = "已打开系统安装界面，请点「安装」") }
+            return
         }
+        viewModelScope.launch {
+            val sessionErr = withContext(Dispatchers.IO) { runCatching { installWithSession(file) }.exceptionOrNull() }
+            if (sessionErr != null) {
+                reportInstallError("无法打开系统安装器：$err")
+            } else {
+                _state.update { it.copy(message = "已提交系统安装，请确认安装") }
+            }
+        }
+    }
+
+    /** 用 FileProvider 地址调起系统安装器。返回 null 表示已成功打开，否则返回失败原因。 */
+    private fun startInstallerIntent(ctx: Context, file: File): String? {
+        val uri = try {
+            FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+        } catch (e: Exception) {
+            return "找不到安装包的访问路径：${e.message ?: "FileProvider 未配置"}"
+        }
+        val view = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            clipData = ClipData.newRawUri("apk", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+        }
+        val first = runCatching { ctx.startActivity(view) }
+        if (first.isSuccess) return null
+        val legacy = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            data = uri
+            clipData = ClipData.newRawUri("apk", uri)
+            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+            putExtra(Intent.EXTRA_INSTALLER_PACKAGE_NAME, app.packageName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val second = runCatching { ctx.startActivity(legacy) }
+        if (second.isSuccess) return null
+        return second.exceptionOrNull()?.message ?: first.exceptionOrNull()?.message ?: "没有可用的系统安装器"
     }
 
     /** 用 PackageInstaller 会话安装：写入会话后交给系统安装界面。 */

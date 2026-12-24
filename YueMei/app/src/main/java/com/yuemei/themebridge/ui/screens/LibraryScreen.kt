@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -388,8 +389,8 @@ private fun ThemeCard(
             Box {
                 BookshelfMock(
                     theme = theme, dark = false, store = store,
-                    modifier = Modifier.fillMaxWidth().height(156.dp),
-                    showChrome = false,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(0.76f),
+                    showChrome = true,
                 )
                 if (selecting) {
                     Box(
@@ -428,10 +429,17 @@ private fun ThemeCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SourceBadge(theme)
-                if (theme.reader != null && !theme.reader!!.isEmpty()) {
+                val extra = when {
+                    theme.md3ThemePkg != null && theme.md3LayoutPkg != null -> "主题+排版"
+                    theme.md3ThemePkg != null -> "主题包"
+                    theme.md3LayoutPkg != null -> "排版包"
+                    theme.reader != null && !theme.reader!!.isEmpty() -> "含阅读样式"
+                    else -> null
+                }
+                if (extra != null) {
                     Spacer(Modifier.size(6.dp))
                     Text(
-                        "含阅读样式", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        extra, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, softWrap = false,
                     )
                 }

@@ -1,8 +1,13 @@
 package com.yuemei.themebridge.net
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
 import com.yuemei.themebridge.format.AssetSource
 import com.yuemei.themebridge.format.ThemeEncoder
 import com.yuemei.themebridge.model.UnifiedTheme
@@ -44,6 +49,42 @@ object Md3Handoff {
         )
         return launch(context, "legado://import/readConfig?src=${session.baseUrl}/readstyle.zip", "阅读样式")
     }
+
+    /**
+     * 把 MD3 应用主题包保存到「下载/阅美」，方便在 MD3 的主题管理里用文件选择器导入
+     * （MD3 没有导入主题包的链接协议，只能选文件）。返回保存位置描述，失败返回 null。
+     */
+    fun saveToDownloads(context: Context, fileName: String, bytes: ByteArray): String? = runCatching {
+        val safe = fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safe)
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/阅美")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("无法写入下载目录")
+            try {
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("无法写入下载目录")
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw e
+            }
+            "下载/阅美/$safe"
+        } else {
+            val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir, "阅美")
+            dir.mkdirs()
+            val f = File(dir, safe)
+            f.writeBytes(bytes)
+            f.absolutePath
+        }
+    }.getOrNull()
 
     /** 尝试打开 MD3（没装则返回 false）。 */
     fun openMd3(context: Context): Boolean {

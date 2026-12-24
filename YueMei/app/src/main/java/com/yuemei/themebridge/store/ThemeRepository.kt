@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.yuemei.themebridge.engine.JsThemeEngine
 import com.yuemei.themebridge.format.DecodeContext
+import com.yuemei.themebridge.format.Md3Bundle
+import com.yuemei.themebridge.format.Md3PkgKind
 import com.yuemei.themebridge.format.RedPrivateCodec
 import com.yuemei.themebridge.format.ThemeDecoder
 import com.yuemei.themebridge.format.ThemeEncoder
@@ -24,7 +26,7 @@ class ThemeRepository(private val context: Context) {
 
     fun themes(): List<UnifiedTheme> = store.load().sortedByDescending { it.updatedAt }
 
-    /** 解析一个主题文件并写入主题库；一个文件可能包含多套主题。 */
+    /** 解析一个主题文件并写入主题库；一个文件可能包含多套主题。MD3 应用主题包与阅读排版包会自动合并成同一条。 */
     @Synchronized
     fun importBytes(
         fileName: String,
@@ -44,8 +46,10 @@ class ThemeRepository(private val context: Context) {
             created.forEach { store.deleteThemeDir(it) }
             throw e
         }
+        val pkgKind = Md3Bundle.classify(bytes)
         val list = store.load().toMutableList()
         val existingNames = list.map { it.name }.toMutableSet()
+        val now = System.currentTimeMillis()
         val added = decoded.map { t ->
             var unique = t.name.ifBlank { "未命名主题" }
             if (unique in existingNames) {
@@ -54,12 +58,107 @@ class ThemeRepository(private val context: Context) {
                 unique = "$unique ($i)"
             }
             existingNames.add(unique)
-            t.copy(name = unique, updatedAt = System.currentTimeMillis(), sourceFileName = fileName)
+            var saved = t.copy(name = unique, updatedAt = now, sourceFileName = fileName)
+            if (pkgKind == Md3PkgKind.THEME) {
+                store.saveNamedFile(saved.id, Md3Bundle.THEME_FILE, bytes)
+                saved = saved.copy(md3ThemePkg = Md3Bundle.THEME_FILE)
+            } else if (pkgKind == Md3PkgKind.LAYOUT) {
+                store.saveNamedFile(saved.id, Md3Bundle.LAYOUT_FILE, bytes)
+                saved = saved.copy(md3LayoutPkg = Md3Bundle.LAYOUT_FILE)
+            }
+            saved
         }
-        for (t in added) store.saveOriginalPackage(t.id, bytes)
-        list.addAll(added)
+        val result = ArrayList<UnifiedTheme>()
+        for (t in added) {
+            // 与库里已有的 MD3 半套（只有主题或只有排版）按名字自动合并
+            val matchIdx = if (pkgKind == Md3PkgKind.THEME) {
+                list.indexOfFirst { e ->
+                    e.source == AppKind.MD3 && e.md3ThemePkg == null && e.md3LayoutPkg != null && Md3Bundle.sameTheme(e.name, t.name)
+                }
+            } else if (pkgKind == Md3PkgKind.LAYOUT) {
+                list.indexOfFirst { e ->
+                    e.source == AppKind.MD3 && e.md3LayoutPkg == null && e.md3ThemePkg != null && Md3Bundle.sameTheme(e.name, t.name)
+                }
+            } else -1
+            if (matchIdx >= 0) {
+                val existing = list[matchIdx]
+                val merged = if (pkgKind == Md3PkgKind.THEME) mergeThemeInto(existing, t, bytes) else mergeLayoutInto(existing, t, bytes)
+                list[matchIdx] = merged
+                store.deleteThemeDir(t.id)
+                result.add(merged)
+            } else {
+                store.saveOriginalPackage(t.id, bytes)
+                list.add(t)
+                result.add(t)
+            }
+        }
         store.saveAll(list)
-        return added
+        return result
+    }
+
+    /** 把主题包（t）合并进只有排版的条目（existing）。 */
+    private fun mergeThemeInto(existing: UnifiedTheme, t: UnifiedTheme, themeBytes: ByteArray): UnifiedTheme {
+        store.copyAssets(t.id, existing.id, skipNames = setOf(Md3Bundle.THEME_FILE, Md3Bundle.LAYOUT_FILE))
+        store.saveNamedFile(existing.id, Md3Bundle.THEME_FILE, themeBytes)
+        store.saveOriginalPackage(existing.id, themeBytes)
+        return t.copy(
+            id = existing.id,
+            name = existing.name,
+            createdAt = existing.createdAt,
+            updatedAt = System.currentTimeMillis(),
+            favorite = existing.favorite,
+            reader = existing.reader,
+            assets = t.assets.copy(font = t.assets.font ?: existing.assets.font),
+            tags = (t.tags + existing.tags).distinct(),
+            notes = (t.notes + existing.notes + "已合并 MD3 应用主题包").distinct(),
+            md3ThemePkg = Md3Bundle.THEME_FILE,
+            md3LayoutPkg = existing.md3LayoutPkg,
+            sourceFileName = t.sourceFileName ?: existing.sourceFileName,
+        )
+    }
+
+    /** 把排版包（t）合并进只有应用主题的条目（existing）。 */
+    private fun mergeLayoutInto(existing: UnifiedTheme, t: UnifiedTheme, layoutBytes: ByteArray): UnifiedTheme {
+        store.copyAssets(t.id, existing.id, skipNames = setOf(Md3Bundle.THEME_FILE, Md3Bundle.LAYOUT_FILE))
+        store.saveNamedFile(existing.id, Md3Bundle.LAYOUT_FILE, layoutBytes)
+        return existing.copy(
+            updatedAt = System.currentTimeMillis(),
+            reader = t.reader,
+            assets = existing.assets.copy(
+                bgLight = existing.assets.bgLight ?: t.assets.bgLight,
+                bgDark = existing.assets.bgDark ?: t.assets.bgDark,
+                font = existing.assets.font ?: t.assets.font,
+            ),
+            md3LayoutPkg = Md3Bundle.LAYOUT_FILE,
+            notes = (existing.notes + "已合并 MD3 阅读排版包").distinct(),
+        )
+    }
+
+    /** 把两个 MD3 条目合并成一条（target 保留 id 与名字），返回合并后的条目。 */
+    @Synchronized
+    fun mergeMd3(targetId: String, sourceId: String): UnifiedTheme? {
+        if (targetId == sourceId) return null
+        val list = store.load().toMutableList()
+        val target = list.firstOrNull { it.id == targetId } ?: return null
+        val source = list.firstOrNull { it.id == sourceId } ?: return null
+        var merged = target
+        if (source.md3LayoutPkg != null && merged.md3LayoutPkg == null) {
+            val layoutBytes = store.readAsset(source.id, source.md3LayoutPkg) ?: return null
+            merged = mergeLayoutInto(merged, source, layoutBytes)
+        }
+        if (source.md3ThemePkg != null && merged.md3ThemePkg == null) {
+            val themeBytes = store.readAsset(source.id, source.md3ThemePkg) ?: return null
+            merged = mergeThemeInto(merged, source, themeBytes)
+            // 合并主题后 reader 以目标条目为准
+            merged = merged.copy(reader = target.reader ?: source.reader)
+        }
+        if (merged == target) return null
+        val idx = list.indexOfFirst { it.id == targetId }
+        list[idx] = merged
+        list.removeAll { it.id == sourceId }
+        store.saveAll(list)
+        store.deleteThemeDir(sourceId)
+        return merged
     }
 
     @Synchronized
@@ -98,7 +197,13 @@ class ThemeRepository(private val context: Context) {
         val original = store.loadOriginalPackage(theme.id)
             ?: throw IllegalStateException("缺少原始导入包，请重新导入原文件")
         val inputs = ArrayList<ByteArray>()
-        if (theme.source == AppKind.ARC && !isOrangeArcPackage(original)) {
+        val md3ThemePkg = theme.md3ThemePkg?.let { store.assetFile(theme.id, it) }
+        val md3LayoutPkg = theme.md3LayoutPkg?.let { store.assetFile(theme.id, it) }
+        if (theme.source == AppKind.MD3 && (md3ThemePkg != null || md3LayoutPkg != null)) {
+            // MD3 来源：把应用主题包与阅读排版包一起交给引擎（只给其中一个也能转）
+            md3ThemePkg?.let { inputs.add(it.readBytes()) }
+            md3LayoutPkg?.let { inputs.add(it.readBytes()) }
+        } else if (theme.source == AppKind.ARC && !isOrangeArcPackage(original)) {
             // 旧版 ARC theme.json 包先转为 appearance_kit + 排版包，再交给高精度引擎
             val assets = store.assetSource(theme.id)
             inputs.add(ThemeEncoder.arcAppearanceKitZip(theme, assets))
@@ -144,6 +249,62 @@ class ThemeRepository(private val context: Context) {
             if (fromEngine != null && fromEngine.isNotEmpty()) return fromEngine
         }
         return ThemeEncoder.md3ReadStyleZip(theme, store.assetSource(theme.id))
+    }
+
+    /** 把转换得到的 MD3 应用主题包与阅读排版包合并保存为一条主题库记录。 */
+    @Synchronized
+    fun saveMd3Bundle(themeFile: File, layoutFile: File?, sourceTheme: UnifiedTheme): UnifiedTheme? {
+        val themeBytes = runCatching { themeFile.readBytes() }.getOrNull() ?: return null
+        val layoutBytes = layoutFile?.let { runCatching { it.readBytes() }.getOrNull() }
+        val list = store.load().toMutableList()
+        val convertedName = "${sourceTheme.name} · MD3"
+        list.filter { it.tags.contains(TAG_CONVERTED) && it.name == convertedName && it.source == AppKind.MD3 }.forEach {
+            store.deleteThemeDir(it.id)
+            list.remove(it)
+        }
+        val created = ArrayList<String>()
+        val ctx = DecodeContext(
+            newId = { UUID.randomUUID().toString().also { created.add(it) } },
+            sinkFor = { id -> store.sinkFor(id) },
+        )
+        val decoded = try {
+            ThemeDecoder.decode(themeFile.name, themeBytes, ctx)
+        } catch (e: Exception) {
+            created.forEach { store.deleteThemeDir(it) }
+            return null
+        }
+        val base = decoded.firstOrNull()
+        if (base == null) {
+            created.forEach { store.deleteThemeDir(it) }
+            return null
+        }
+        var merged = base.copy(md3ThemePkg = Md3Bundle.THEME_FILE)
+        store.saveNamedFile(base.id, Md3Bundle.THEME_FILE, themeBytes)
+        store.saveOriginalPackage(base.id, themeBytes)
+        if (layoutBytes != null && layoutFile != null) {
+            val layoutCtx = DecodeContext(newId = { base.id }, sinkFor = { id -> store.sinkFor(id) })
+            val layoutTheme = runCatching { ThemeDecoder.decode(layoutFile.name, layoutBytes, layoutCtx) }.getOrNull()?.firstOrNull()
+            if (layoutTheme != null) {
+                store.saveNamedFile(base.id, Md3Bundle.LAYOUT_FILE, layoutBytes)
+                merged = merged.copy(
+                    reader = layoutTheme.reader,
+                    assets = merged.assets.copy(font = merged.assets.font ?: layoutTheme.assets.font),
+                    md3LayoutPkg = Md3Bundle.LAYOUT_FILE,
+                )
+            }
+        }
+        val saved = merged.copy(
+            name = convertedName,
+            source = AppKind.MD3,
+            sourceFormat = "MD3 主题 + 排版（由 ${sourceTheme.source.short} 转换）",
+            tags = (merged.tags + TAG_CONVERTED).distinct(),
+            notes = (listOf("由「${sourceTheme.name}」转换生成") + merged.notes).distinct(),
+            updatedAt = System.currentTimeMillis(),
+            sourceFileName = themeFile.name,
+        )
+        list.add(saved)
+        store.saveAll(list)
+        return saved
     }
 
     /** 转换前检查输入，返回 JSON 摘要。 */

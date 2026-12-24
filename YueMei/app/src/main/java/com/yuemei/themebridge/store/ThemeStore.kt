@@ -74,6 +74,26 @@ class ThemeStore(context: Context) {
         return if (f.isFile) runCatching { f.readBytes() }.getOrNull() else null
     }
 
+    /** 以固定文件名保存主题目录内的文件（如 md3_theme.zip / md3_layout.zip）。 */
+    fun saveNamedFile(id: String, name: String, bytes: ByteArray) {
+        val dir = dirFor(id)
+        dir.mkdirs()
+        File(dir, name).writeBytes(bytes)
+    }
+
+    /** 把 fromId 目录里的资源文件复制到 toId（跳过 original.pkg 与 MD3 包文件）。 */
+    fun copyAssets(fromId: String, toId: String, skipNames: Set<String> = emptySet()) {
+        val from = dirFor(fromId)
+        if (!from.isDirectory) return
+        val to = dirFor(toId)
+        to.mkdirs()
+        from.listFiles()?.forEach { f ->
+            if (!f.isFile) return@forEach
+            if (f.name == "original.pkg" || f.name in skipNames) return@forEach
+            runCatching { f.copyTo(File(to, f.name), overwrite = true) }
+        }
+    }
+
     fun readAsset(id: String, name: String?): ByteArray? {
         if (name.isNullOrBlank()) return null
         val f = File(dirFor(id), name)

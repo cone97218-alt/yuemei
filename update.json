@@ -1,14 +1,14 @@
 {
-  "versionCode": 18,
-  "versionName": "1.11.1",
+  "versionCode": 19,
+  "versionName": "1.12.0",
   "publishedAt": "2026-12-24",
-  "notes": "【修复一键导入 MD3 阅读样式丢背景图】一键导入改为直接使用 Orange 转换引擎生成的「MD3 排版.zip」（与转换产物完全一致，含背景图、字体与高亮规则）；背景图文件名改为带时间戳的唯一名（reader_bg_day_xxx.png），避免 MD3 按文件名缓存到 bg 目录时复用旧图/漏拷导致背景不显示。MD3 来源主题回退编码器同样使用唯一文件名。\n【修复「打开 MD3」打不开】Android 11+ 需要 <queries> 声明才能看到其他 App：已声明 MD3 包名（io.legato.kazusa / .debug / io.legado.app）与 legado:// 协议，包名不同时还能通过协议反查已安装的 MD3 再打开。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.11.1.apk",
+  "notes": "【MD3 主题与排版自动合并】从其他软件转换为 MD3 时，同时生成「应用主题包」与「阅读排版包」并存成主题库里的一条记录；进入详情后顶部可切换「主题 / 文字排版」，分别有各自的导入按钮（主题保存到 下载/阅美 后在 MD3 主题管理导入；文字排版一键导入 MD3 阅读主题）。\n【手动导入自动合并】单独导入 MD3 阅读排版 zip 或应用主题包时，按主题名自动与库里已有的另一半合并成一条；名字对不上时可点「合并阅读排版包 / 合并应用主题包」手动选择条目合并。\n【MD3 再转换更完整】MD3 条目转回 Reeden / ARC / Readingo 时，把应用主题包和阅读排版包一起交给转换引擎，保留排版与高亮。\n【预览重做】书架 / 阅读 / 编辑页预览改为手机外框等比缩放：书架含状态栏、顶栏、搜索框、三行书封与底栏主题图标；阅读页按字号、行距、段距、缩进、边距、标题、页眉页脚、背景图透明度渲染；主题库卡片也换成完整手机小预览。\n【修复自动更新安装】下载完成后改用 FileProvider + ACTION_VIEW 直接从当前 Activity 打开系统安装器（不再依赖 PackageInstaller 会话），失败才退回会话方式；并补充失败原因提示。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.12.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.11.1.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.11.1.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.11.1.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.11.1/yuemei-1.11.1.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.12.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.12.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.12.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.12.0/yuemei-1.12.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

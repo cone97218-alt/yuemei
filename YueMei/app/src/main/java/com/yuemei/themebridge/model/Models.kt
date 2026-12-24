@@ -163,7 +163,14 @@ data class UnifiedTheme(
     val sourceFileName: String? = null,
     /** 原始 MD3 主题 manifest.config 的 themeMode（"0" 跟随系统 / "1" 仅日间 / "2" 仅夜间）。 */
     val themeModeHint: String? = null,
-)
+    /** MD3 应用主题包文件名（主题目录内，如 md3_theme.zip）。 */
+    val md3ThemePkg: String? = null,
+    /** MD3 阅读排版包文件名（主题目录内，如 md3_layout.zip）。 */
+    val md3LayoutPkg: String? = null,
+) {
+    /** 是否携带 MD3 包（应用主题 / 阅读排版）。 */
+    fun hasMd3Packages(): Boolean = source == AppKind.MD3 && (!md3ThemePkg.isNullOrBlank() || !md3LayoutPkg.isNullOrBlank())
+}
 
 /** 转换产物。 */
 data class GeneratedFile(
