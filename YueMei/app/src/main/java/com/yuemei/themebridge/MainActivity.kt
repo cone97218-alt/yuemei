@@ -8,23 +8,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -40,7 +46,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -125,26 +134,11 @@ private fun AppRoot(vm: AppViewModel) {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (detail == null) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = tab == 0, onClick = { tab = 0 },
-                        icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                        label = { Text("主题库", fontSize = 11.sp) },
-                    )
-                    NavigationBarItem(
-                        selected = tab == 1, onClick = { tab = 1 },
-                        icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                        label = { Text("转换", fontSize = 11.sp) },
-                    )
-                    NavigationBarItem(
-                        selected = tab == 2, onClick = { tab = 2 },
-                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                        label = { Text("导入", fontSize = 11.sp) },
-                    )
-                }
+                FloatingNavBar(tab = tab, onSelect = { tab = it })
             }
         },
     ) { padding ->
@@ -188,15 +182,79 @@ private fun AppRoot(vm: AppViewModel) {
 
             if (state.busy != null) {
                 Box(
-                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)),
+                    Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
-                        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                            Box(Modifier.width(12.dp))
-                            Text(state.busy ?: "", fontSize = 13.sp)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shadowElevation = 8.dp,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(state.busy ?: "", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class NavItem(val label: String, val icon: ImageVector)
+
+private val NAV_ITEMS = listOf(
+    NavItem("主题库", Icons.Default.Home),
+    NavItem("转换", Icons.Default.Refresh),
+    NavItem("导入", Icons.Default.AddCircle),
+)
+
+/** 悬浮胶囊底栏。 */
+@Composable
+private fun FloatingNavBar(tab: Int, onSelect: (Int) -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().height(62.dp).padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NAV_ITEMS.forEachIndexed { idx, item ->
+                    val sel = tab == idx
+                    val bg by animateColorAsState(
+                        if (sel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                        label = "navBg",
+                    )
+                    val fg by animateColorAsState(
+                        if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        label = "navFg",
+                    )
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(bg)
+                            .clickable { onSelect(idx) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(item.icon, contentDescription = item.label, tint = fg, modifier = Modifier.size(21.dp))
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            item.label, color = fg, fontSize = 10.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1, softWrap = false,
+                        )
                     }
                 }
             }

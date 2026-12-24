@@ -3,9 +3,13 @@ package com.yuemei.themebridge.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,16 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,8 +48,13 @@ import com.yuemei.themebridge.AppViewModel
 import com.yuemei.themebridge.UiState
 import com.yuemei.themebridge.model.InboxLink
 import com.yuemei.themebridge.model.LinkKind
-import com.yuemei.themebridge.ui.components.NoteCard
-import com.yuemei.themebridge.ui.components.SectionLabel
+import com.yuemei.themebridge.ui.components.AppCard
+import com.yuemei.themebridge.ui.components.Caption
+import com.yuemei.themebridge.ui.components.GhostButton
+import com.yuemei.themebridge.ui.components.PrimaryButton
+import com.yuemei.themebridge.ui.components.ScreenTitle
+import com.yuemei.themebridge.ui.components.SectionHeader
+import com.yuemei.themebridge.ui.components.TonalButton
 import com.yuemei.themebridge.ui.components.openExternalLink
 
 @Composable
@@ -65,105 +72,89 @@ fun InboxScreen(
 
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Spacer(Modifier.height(6.dp))
-        Text("导入 · 收件箱", fontSize = 24.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary)
-        Text(
-            "主题散落在网盘、QQ 群、小红书里？把文件或链接丢进来，这里负责收、识别、归档。",
-            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp,
-        )
+        Spacer(Modifier.height(2.dp))
+        ScreenTitle("导入")
 
-        // 文件导入
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel("从文件导入")
-                Text(
-                    "支持一次选多个文件，自动识别：\n" +
-                        "· MD3：主题包 .zip、主题 .json、阅读样式包 .zip\n" +
-                        "· 阅读 ARC：主题包 .zip、配色 .json\n" +
-                        "· Reeden：.red 主题包、gzip/json 分享包\n" +
-                        "· Readingo：截图 / 预览图（自动取色还原配色）\n" +
-                        "也可以在其他 App 里长按文件 → 分享 → 选择「阅美」直接导入。",
-                    fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    Text("选择主题文件", fontWeight = FontWeight.Bold)
+        // 文件导入 + 内置样例
+        AppCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    PrimaryButton(
+                        text = "选择文件",
+                        onClick = { picker.launch(arrayOf("*/*")) },
+                        modifier = Modifier.weight(1.15f),
+                    )
+                    TonalButton(
+                        text = "内置样例",
+                        onClick = { vm.importBundledSamples() },
+                        enabled = state.busy == null,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-            }
-        }
-
-        // 内置测试样例
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel("内置测试样例（4 个）")
-                Text(
-                    "App 里内置了 4 个测试主题：阅读 ARC 主题包、Reeden .red 主题包、MD3 主题 JSON、Readingo 截图。用来验证「导入 → 识别 → 预览 → 转换 MD3」整条链路。\n" +
-                        "导入后它们就是普通主题，随时可以在主题库里删除；不需要了也可以叫我从后续版本里移除。",
-                    fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedButton(
-                    onClick = { vm.importBundledSamples() },
-                    enabled = state.busy == null,
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
-                ) { Text("一键导入内置测试样例", fontWeight = FontWeight.SemiBold) }
+                Caption("支持 MD3 / ARC / Reeden 主题包与 Readingo 截图；其他 App 里「分享 → 阅美」也可以")
             }
         }
 
         // 链接 / 文本
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel("粘贴链接 / 分享文本 / 主题 JSON")
+        AppCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader("粘贴链接或文本")
                 OutlinedTextField(
                     value = text, onValueChange = { text = it },
-                    placeholder = { Text("例：https://pan.baidu.com/s/… 提取码 1234；或 legado://import/theme?src=…；或直链 .zip/.red", fontSize = 12.sp) },
-                    minLines = 3, maxLines = 6, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("网盘分享链接、直链或 legado:// 链接", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)) },
+                    minLines = 3, maxLines = 5,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
+                    GhostButton(
+                        text = "读取剪贴板",
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                             if (clip.isNotBlank()) text = clip else vm.toast("剪贴板是空的")
                         },
-                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
-                    ) { Text("读取剪贴板", fontSize = 13.sp) }
-                    Button(
+                        modifier = Modifier.weight(1f),
+                    )
+                    PrimaryButton(
+                        text = "识别",
                         onClick = {
                             vm.handleText(text)
                             text = ""
                         },
-                        enabled = text.isNotBlank(), modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
-                    ) { Text("识别并处理", fontSize = 13.sp) }
+                        enabled = text.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                Text(
-                    "直链和 legado:// 链接会直接下载并导入；百度、夸克、迅雷、阿里、123、蓝奏等网盘链接会进收件箱，一键跳到对应 App 下载后再回来导入。",
-                    fontSize = 11.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Caption("直链直接下载导入；网盘链接跳转对应 App，下载后回来归档")
             }
         }
 
         // 收件箱
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("链接收件箱（${state.inbox.size}）")
-            Spacer(Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+            SectionHeader("收件箱 ${state.inbox.size}", modifier = Modifier.weight(1f))
             if (state.inbox.isNotEmpty()) {
-                TextButton(onClick = { vm.clearInbox() }) { Text("清空", fontSize = 12.sp) }
+                TextButton(onClick = { vm.clearInbox() }) {
+                    Text("清空", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         if (state.inbox.isEmpty()) {
-            NoteCard("收件箱是空的。粘贴一条网盘分享链接或 legado:// 链接试试。")
+            Caption("还没有链接。粘贴一条网盘链接或 legado:// 链接试试。", modifier = Modifier.padding(horizontal = 4.dp))
         } else {
             for (link in state.inbox) {
-                InboxCard(link, state.busy != null, context, onDownload = { vm.downloadAndImport(link) }, onRemove = { vm.removeInboxLink(link.url) })
+                InboxCard(
+                    link = link,
+                    busy = state.busy != null,
+                    context = context,
+                    onDownload = { vm.downloadAndImport(link) },
+                    onRemove = { vm.removeInboxLink(link.url) },
+                )
             }
         }
-
-        NoteCard(
-            "关于网盘：百度 / 夸克 / 迅雷等网盘的分享页需要登录和客户端才能下载，本 App 不破解也不绕过它们的限制；它的做法是帮你把链接归类、直达对应 App，下载完回到这里一键归档。直链、GitHub、legado:// 链接可以直接下载导入。",
-            isWarning = true,
-        )
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -187,42 +178,70 @@ private fun InboxCard(
         LinkKind.LANZOU -> "蓝奏云"
         LinkKind.OTHER -> "网页"
     }
-    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 10.dp)) {
+    val openLabel = when (link.kind) {
+        LinkKind.BAIDU -> "用百度网盘打开"
+        LinkKind.QUARK -> "打开夸克"
+        LinkKind.XUNLEI -> "用迅雷打开"
+        LinkKind.ALIYUN -> "打开阿里云盘"
+        LinkKind.PAN123 -> "打开 123 云盘"
+        else -> "浏览器打开"
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(6.dp)) {
-                    Text(badge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(link.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onRemove) { Icon(Icons.Default.Close, contentDescription = "移除", modifier = Modifier.size(16.dp)) }
-            }
-            Text(link.url, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
-            Spacer(Modifier.height(4.dp))
-            Text(link.hint, fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp))
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (canDirect) {
-                    FilledTonalButton(onClick = onDownload, enabled = !busy) { Text("直接下载并导入", fontSize = 12.sp) }
-                }
-                OutlinedButton(onClick = { openExternalLink(context, link) }) {
                     Text(
-                        when (link.kind) {
-                            LinkKind.BAIDU -> "用百度网盘打开"
-                            LinkKind.QUARK -> "打开夸克"
-                            LinkKind.XUNLEI -> "用迅雷打开"
-                            LinkKind.ALIYUN -> "打开阿里云盘"
-                            LinkKind.PAN123 -> "打开 123 云盘"
-                            LinkKind.LANZOU -> "浏览器打开"
-                            else -> "浏览器打开"
-                        },
-                        fontSize = 12.sp,
+                        badge, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1, softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
-                TextButton(onClick = {
-                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("link", link.url))
-                }) { Text("复制", fontSize = 12.sp) }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    link.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Box(
+                    Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.Close, contentDescription = "移除",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+            Text(
+                link.url, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (canDirect) {
+                    PrimaryButton(
+                        text = "下载并导入", onClick = onDownload, enabled = !busy,
+                        modifier = Modifier.weight(1f), height = 40.dp,
+                    )
+                } else {
+                    TonalButton(
+                        text = openLabel, onClick = { openExternalLink(context, link) },
+                        modifier = Modifier.weight(1f), height = 40.dp,
+                    )
+                }
+                GhostButton(
+                    text = "复制",
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("link", link.url))
+                        Toast.makeText(context, "已复制链接", Toast.LENGTH_SHORT).show()
+                    },
+                    height = 40.dp,
+                )
             }
         }
     }

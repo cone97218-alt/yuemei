@@ -24,9 +24,25 @@ object ThemeEncoder {
 
     // ---------------------------------------------------------------- MD3
 
+    /**
+     * MD3 自定义配色里 secondaryThemeColor 并不只是「辅助色」：
+     * 顶栏（GlassDefaults.secondaryColorOr）与底栏（AppNavigationBar.hasCustomSecondary）都用它当底色。
+     * 所以这里把各来源的「栏色」（Reeden 的 tabBackgroundColor/mutedColor、ARC 的 bottomBackground、
+     * MD3 自己的 secondaryThemeColor）映射到它，而不是映射 Reeden 的 accentColor。
+     */
+    private fun md3BarColor(mode: ModeColors): Int {
+        val bg = color(mode.background)
+        val surf = ColorUtils.parse(mode.surface) ?: bg
+        val fallback = ColorUtils.mix(bg, surf, 0.55f)
+        val raw = ColorUtils.parse(mode.bottomBar) ?: fallback
+        // 栏色本身带透明度时先合成到背景上，毛玻璃效果统一交给 enableBlur + opacity 控制
+        return if (ColorUtils.alphaOf(raw) < 255) ColorUtils.compositeOver(raw, bg) else raw
+    }
+
     private fun md3Config(theme: UnifiedTheme): JSONObject {
         val l = theme.light
         val d = theme.dark
+        val hasBg = theme.assets.bgLight != null || theme.assets.bgDark != null
         val o = JSONObject()
         o.put("appTheme", "12")            // 12 = Custom（自定义配色）
         o.put("themeMode", "0")            // 0 = 跟随系统（日/夜自动切换）
@@ -43,13 +59,13 @@ object ThemeEncoder {
         o.put("cPrimary", color(l.primary))
         o.put("cNPrimary", color(d.primary))
         o.put("themeColor", color(l.primary))
-        o.put("secondaryThemeColor", color(l.secondary))
+        o.put("secondaryThemeColor", md3BarColor(l))
         o.put("primaryTextColor", color(l.onBackground))
         o.put("secondaryTextColor", color(l.onSurfaceVariant))
         o.put("themeBackgroundColor", color(l.background))
         o.put("labelContainerColor", color(l.surface))
         o.put("themeColorNight", color(d.primary))
-        o.put("secondaryThemeColorNight", color(d.secondary))
+        o.put("secondaryThemeColorNight", md3BarColor(d))
         o.put("primaryTextColorNight", color(d.onBackground))
         o.put("secondaryTextColorNight", color(d.onSurfaceVariant))
         o.put("themeBackgroundColorNight", color(d.background))
@@ -70,15 +86,17 @@ object ThemeEncoder {
         o.put("itemDividerWidth", 1f)
         o.put("itemDividerLength", 80f)
         o.put("itemDividerColor", color(l.divider))
-        o.put("enableBlur", false)
-        o.put("enableProgressiveBlur", false)
+        // 有背景图的主题：顶栏/底栏开启毛玻璃（半透明栏色 + 模糊），和 Reeden 的半透明栏观感一致。
+        // 顶栏开启模糊后由 blurAlpha 决定着色强度；底栏容器色 = 栏色 × bottomBarOpacity，再叠一层模糊着色。
+        o.put("enableBlur", hasBg)
+        o.put("enableProgressiveBlur", hasBg)
         o.put("topBarBlurRadius", 24)
         o.put("bottomBarBlurRadius", 8)
         o.put("topBarBlurAlpha", 73)
         o.put("bottomBarBlurAlpha", 40)
         o.put("bottomBarLensRadius", 24f)
         o.put("topBarOpacity", 100)
-        o.put("bottomBarOpacity", 100)
+        o.put("bottomBarOpacity", if (hasBg) 35 else 100)
         o.put("enableCustomTagColors", false)
         o.put("bookshelfCardColor", color(l.shelf))
         o.put("bookshelfCardColorDark", color(d.shelf))
@@ -482,20 +500,21 @@ object ThemeEncoder {
 
         when (target) {
             AppKind.MD3 -> {
-                emit("${base}_MD3主题包.zip", md3Zip(theme, assets), "application/zip", "MD3 主题包（新版主题管理导入）")
-                emit("${base}_MD3主题.json", md3Json(theme, assets), "application/json", "MD3 主题 JSON（从剪贴板/本地导入）")
+                emit("${base}_MD3主题包.zip", md3Zip(theme, assets), "application/zip", "MD3 主题包（主题管理导入）")
+                emit("${base}_MD3主题.json", md3Json(theme, assets), "application/json", "MD3 主题 JSON（剪贴板 / 本地导入）")
                 if (includeReader) {
                     val readerZip = md3ReadStyleZip(theme, assets)
                     if (readerZip != null) {
                         emit("${base}_MD3阅读样式.zip", readerZip, "application/zip", "MD3 阅读样式包（阅读页 → 样式 → 导入）")
                     } else {
-                        notes.add("这个主题没有阅读页配色信息，只生成了应用界面主题")
+                        notes.add("原主题没有阅读页配色，只生成界面主题")
                     }
                 }
-                notes.add("MD3 主题的自定义配色与动态取色需要 Android 12 及以上；导入后到「我的 → 主题设置 → 主题管理」里导入主题包，并选中它")
-                if (theme.assets.bgLight != null || theme.assets.bgDark != null) notes.add("已带上背景图；封面图集、底栏图标等资源若原主题有，也会一并打包")
-                if (theme.assets.navIcons.isEmpty()) notes.add("原主题没有可迁移的导航图标，MD3 底栏将使用默认图标")
-                if (theme.assets.font == null) notes.add("字体不会被打包（源主题没有内嵌字体文件），如需同款字体请在 MD3 里单独设置")
+                notes.add("自定义配色需要 Android 12 及以上")
+                if (theme.assets.bgLight != null || theme.assets.bgDark != null) {
+                    notes.add("顶栏/底栏已开启毛玻璃（半透明栏色 + 模糊），可在 MD3 的顶栏/底栏设置里调模糊强度与底栏不透明度")
+                }
+                if (theme.assets.navIcons.isEmpty()) notes.add("原主题没有导航图标，底栏使用 MD3 默认图标")
             }
             AppKind.ARC -> {
                 val light = arcPackage(theme, theme.light, false, assets)

@@ -38,7 +38,8 @@ UnifiedTheme
 | 统一模型 | MD3 主题字段 |
 |---|---|
 | `light.primary` / `dark.primary` | `themeColor` / `themeColorNight`，同时写 `cPrimary` / `cNPrimary` |
-| `light.secondary` / `dark.secondary` | `secondaryThemeColor` / `secondaryThemeColorNight` |
+| `light.bottomBar` / `dark.bottomBar`（各来源的栏色） | `secondaryThemeColor` / `secondaryThemeColorNight`（MD3 实际用 secondary 画顶栏与底栏） |
+| 有背景图时 | `enableBlur=true`、`enableProgressiveBlur=true`、`bottomBarOpacity=35`、`topBarBlurAlpha=73` → 顶/底栏毛玻璃 |
 | `light.background` / `dark.background` | `themeBackgroundColor` / `themeBackgroundColorNight` |
 | `light.surface` / `dark.surface` | `labelContainerColor` / `labelContainerColorNight` |
 | `light.onBackground` / `dark.onBackground` | `primaryTextColor` / `primaryTextColorNight` |
@@ -60,12 +61,12 @@ MD3 导出会固定写 `appTheme="12"`（Custom 自定义配色）、`themeMode=
   | Reeden 字段 | MD3 字段 | 说明 |
   |---|---|---|
   | `primaryColor` | `themeColor` / `themeColorNight`、`cPrimary` / `cNPrimary` | Reeden 用它填充按钮和选中态，对应 MD3 主色；对比度不足时自动调明度 |
-  | `accentColor` | `secondaryThemeColor` / `...Night` | 缺失时按主色与背景混合派生 |
+  | `accentColor` | 阅读样式 `textAccentColor` / `...Night` | MD3 自定义配色没有独立强调色字段，界面强调色用 `primaryColor`；accent 只进阅读样式与 IR |
   | `backgroundColor` | `themeBackgroundColor` / `...Night` | 带透明度时先合成到不透明底色 |
   | `foregroundColor` | `primaryTextColor` / `...Night` | 与背景对比度 < 4.5 时换成可读前景 |
   | `mutedForegroundColor` | `secondaryTextColor` / `...Night` | 对比度 < 3 时向正文色靠拢 |
   | `cardColor`（`mutedColor` 兜底） | `labelContainerColor` / `...Night` | **保留半透明**（Reeden 常见 `#9FFFECEF` 浮在壁纸上，MD3 自定义配色下卡片/容器就是 labelContainer） |
-  | `mutedColor` / `tabBackgroundColor` | 底栏色（MD3 无独立底栏字段，按语义记入 IR；MD3 导出时体现在容器/背景） | |
+  | `tabBackgroundColor`（`mutedColor`、`cardColor` 兜底） | `secondaryThemeColor` / `...Night` | **MD3 顶栏/底栏底色**（`GlassDefaults.secondaryColorOr`、`AppNavigationBar.hasCustomSecondary`）；带背景图时再叠加 `enableBlur` 毛玻璃 |
   | `borderColor`（`dividerColor` 兜底） | `outline`（IR） | MD3 自定义配色的 outline 固定，仅影响预览/ARC 导出 |
   | `shelfColor` | `bookshelfCardColor` / `...Dark` | 书架底色 |
   | `dividerColor` | `enableItemDivider=true` + `itemDividerColor` | |

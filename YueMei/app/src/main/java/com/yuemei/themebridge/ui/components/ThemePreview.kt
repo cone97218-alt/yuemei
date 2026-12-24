@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.yuemei.themebridge.format.ColorUtils
 import com.yuemei.themebridge.model.ModeColors
 import com.yuemei.themebridge.model.ReaderMode
-import com.yuemei.themebridge.model.ThemeAssets
 import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.store.ThemeStore
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +67,11 @@ fun rememberAssetImage(store: ThemeStore, themeId: String, assetName: String?): 
     return bitmap
 }
 
-/** 小型主题预览卡片：模拟书架界面。 */
+/**
+ * 小型主题预览：模拟书架界面。
+ * 有背景图时，顶栏与底栏用半透明栏色叠在背景上（对应 MD3 转换后开启的毛玻璃栏），
+ * 没有背景图时就是纯栏色。
+ */
 @Composable
 fun BookshelfMock(
     theme: UnifiedTheme,
@@ -82,7 +84,7 @@ fun BookshelfMock(
     val bg = mode.background.toComposeColor(if (dark) Color(0xFF121214) else Color(0xFFFAF8F4))
     val onBg = mode.onBackground.toComposeColor(if (dark) Color(0xFFE8E6E2) else Color(0xFF282624))
     val surface = mode.surface.toComposeColor(Color(0xFFE8E4DC))
-    val bottom = mode.bottomBar.toComposeColor(surface)
+    val barColor = mode.bottomBar.toComposeColor(surface)
     val primary = mode.primary.toComposeColor(Color(0xFF6750A4))
     val secondary = mode.secondary.toComposeColor(primary)
     val onVar = mode.onSurfaceVariant.toComposeColor(onBg.copy(alpha = 0.6f))
@@ -92,18 +94,26 @@ fun BookshelfMock(
     val cover1 = rememberAssetImage(store, theme.id, coverNames.getOrNull(1))
     val cover2 = rememberAssetImage(store, theme.id, coverNames.getOrNull(2))
     val covers = listOf(cover0, cover1, cover2)
+    val hasBg = bgImage != null
+    // 半透明栏：背景图透出来，模拟毛玻璃
+    val barAlpha = if (hasBg) 0.58f else 1f
 
-    Box(modifier = modifier.clip(RoundedCornerShape(14.dp)).background(bg)) {
+    Box(modifier = modifier.clip(RoundedCornerShape(16.dp)).background(bg)) {
         if (bgImage != null) {
             Image(bitmap = bgImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(bg.copy(alpha = 0.45f)))
+            Box(Modifier.fillMaxSize().background(bg.copy(alpha = 0.28f)))
         }
-        Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 9.dp, vertical = 8.dp)) {
             if (showChrome) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("书架", color = onBg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+                        .background(barColor.copy(alpha = barAlpha))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("书架", color = onBg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Box(Modifier.size(14.dp).clip(CircleShape).background(primary.copy(alpha = 0.9f)))
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(primary.copy(alpha = 0.92f)))
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -115,7 +125,7 @@ fun BookshelfMock(
                             Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(0.68f)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(
                                     if (cover == null) Brush.linearGradient(
                                         listOf(
@@ -142,7 +152,9 @@ fun BookshelfMock(
             Spacer(Modifier.weight(1f))
             if (showChrome) {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(bottom).padding(vertical = 5.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp))
+                        .background(barColor.copy(alpha = barAlpha))
+                        .padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (i in 0..4) {
@@ -179,7 +191,7 @@ fun ReaderMock(
     val accent = (mode.accentColor ?: appMode.primary).toComposeColor(Color(0xFF8A5A00))
     val bgImage = rememberAssetImage(store, theme.id, mode.bgImage)
 
-    Box(modifier = modifier.clip(RoundedCornerShape(14.dp)).background(bg)) {
+    Box(modifier = modifier.clip(RoundedCornerShape(16.dp)).background(bg)) {
         if (bgImage != null) {
             Image(bitmap = bgImage, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(bg.copy(alpha = (100 - mode.bgAlpha.coerceIn(0, 100)) / 100f)))
@@ -218,31 +230,23 @@ fun ReaderMock(
 }
 
 @Composable
-fun ColorDots(colors: List<Color>, size: Dp = 22.dp, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+fun ColorDots(colors: List<Color>, size: Dp = 18.dp, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         for (c in colors) {
             Box(
                 Modifier.size(size).clip(CircleShape).background(c)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f), CircleShape)
             )
         }
     }
 }
 
 @Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text, modifier = modifier, style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
-    )
-}
-
-@Composable
 fun NoteCard(text: String, modifier: Modifier = Modifier, isWarning: Boolean = false) {
-    val container = if (isWarning) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val container = if (isWarning) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainer
     val content = if (isWarning) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(color = container, shape = RoundedCornerShape(10.dp), modifier = modifier.fillMaxWidth()) {
-        Text(text, color = content, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+    Surface(color = container, shape = RoundedCornerShape(14.dp), modifier = modifier.fillMaxWidth()) {
+        Text(text, color = content, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
     }
 }
 
@@ -250,28 +254,29 @@ fun NoteCard(text: String, modifier: Modifier = Modifier, isWarning: Boolean = f
 @Composable
 fun SourceBadge(theme: UnifiedTheme, modifier: Modifier = Modifier) {
     val color = when (theme.source) {
-        com.yuemei.themebridge.model.AppKind.MD3 -> Color(0xFF1F5C4D)
+        com.yuemei.themebridge.model.AppKind.MD3 -> Color(0xFF1F6B57)
         com.yuemei.themebridge.model.AppKind.ARC -> Color(0xFF7A4B9E)
         com.yuemei.themebridge.model.AppKind.REEDEN -> Color(0xFFB4532A)
         com.yuemei.themebridge.model.AppKind.READINGO -> Color(0xFF2C6B9E)
         else -> Color(0xFF666666)
     }
-    Surface(color = color.copy(alpha = 0.14f), shape = RoundedCornerShape(6.dp), modifier = modifier) {
+    Surface(color = color.copy(alpha = 0.12f), shape = RoundedCornerShape(6.dp), modifier = modifier) {
         Text(
             theme.source.short, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }
 
-/** 主题的迷你色板（主色/辅色/背景/文字/卡片）。 */
+/** 主题的迷你色板（主色 / 背景 / 卡片 / 文字 / 顶底栏）。 */
 fun paletteOf(theme: UnifiedTheme, dark: Boolean): List<Color> {
     val m = if (dark) theme.dark else theme.light
     return listOf(
         m.primary.toComposeColor(Color(0xFF6750A4)),
-        m.secondary.toComposeColor(Color(0xFF7A5B16)),
         m.background.toComposeColor(Color(0xFFFAF8F4)),
         m.surface.toComposeColor(Color(0xFFE8E4DC)),
         m.onBackground.toComposeColor(Color(0xFF282624)),
+        m.bottomBar.toComposeColor(Color(0xFFE0DDD6)),
     )
 }

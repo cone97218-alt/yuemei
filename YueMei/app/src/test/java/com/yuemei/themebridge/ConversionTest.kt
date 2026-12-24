@@ -117,9 +117,14 @@ class ConversionTest {
         assertTrue(cfg.getBoolean("enableDeepPersonalization"))
         assertEquals(ColorUtils.parse("#FFF3F7EE"), cfg.getInt("themeBackgroundColor"))
         assertEquals(ColorUtils.parse("#FF4E7A5B"), cfg.getInt("themeColor"))
-        assertEquals(ColorUtils.parse("#FFD97757"), cfg.getInt("secondaryThemeColor"))
+        // secondaryThemeColor 是 MD3 顶栏/底栏底色：应取 ARC 的 bottomBackground，而不是 accentColor
+        assertEquals(ColorUtils.parse("#FFE3EDDD"), cfg.getInt("secondaryThemeColor"))
         assertEquals(ColorUtils.parse("#FF2F3A2E"), cfg.getInt("primaryTextColor"))
         assertEquals(ColorUtils.parse("#FFFAFFF7"), cfg.getInt("labelContainerColor"))
+        // 带背景图的主题开启顶/底栏毛玻璃
+        assertTrue(cfg.getBoolean("enableBlur"))
+        assertTrue(cfg.getBoolean("enableProgressiveBlur"))
+        assertEquals(35, cfg.getInt("bottomBarOpacity"))
         assertTrue(ColorUtils.isDark(cfg.getInt("themeBackgroundColorNight")))
         val assetMap = manifest.getJSONObject("assets")
         val bgPath = assetMap.getString("background.light")
@@ -219,9 +224,11 @@ class ConversionTest {
         assertEquals(ColorUtils.parse("#FFFAF9F6"), cfg.getInt("themeBackgroundColor"))
         assertEquals(ColorUtils.parse("#FF1C1917"), cfg.getInt("themeBackgroundColorNight"))
         assertEquals(ColorUtils.parse("#FFD97757"), cfg.getInt("themeColor"))
-        // 夜间强调色在 Reeden 原主题里与浅色文字对比度不足，会被 safeguard 提亮；只需保证仍然可读、色相接近
-        assertTrue(ColorUtils.contrast(cfg.getInt("secondaryThemeColorNight"), cfg.getInt("primaryTextColorNight")) >= 2.2)
-        assertTrue(ColorUtils.distance(cfg.getInt("secondaryThemeColorNight"), ColorUtils.parse("#FFF0A070")!!) < 120)
+        // 顶栏/底栏底色取 Reeden 的栏色（mutedColor #E7E2D8），而不是 accentColor
+        assertEquals(ColorUtils.parse("#FFE7E2D8"), cfg.getInt("secondaryThemeColor"))
+        assertTrue(ColorUtils.isDark(cfg.getInt("secondaryThemeColorNight")))
+        assertTrue(cfg.getBoolean("enableBlur"))
+        assertEquals(35, cfg.getInt("bottomBarOpacity"))
         assertTrue(entries.keys.any { it.startsWith("assets/container/large/light") })
     }
 
@@ -305,6 +312,10 @@ class ConversionTest {
         assertEquals(t.light.primary, back.light.primary)
         assertEquals(t.dark.surface, back.dark.surface)
         assertEquals(t.light.onSurfaceVariant, back.light.onSurfaceVariant)
+        // MD3 的 secondaryThemeColor 作为栏色在往返中保留
+        assertEquals("#FF625B71", t.light.bottomBar)
+        assertEquals("#FF625B71", back.light.bottomBar)
+        assertEquals("#FFCCC2DC", back.dark.bottomBar)
         assertNotNull(back.assets.bgDark)
     }
 
@@ -594,7 +605,12 @@ class ConversionTest {
         assertEquals(ColorUtils.parse("#FFFAF9F6"), cfg.getInt("themeBackgroundColor"))
         assertEquals(ColorUtils.parse("#9FFFECEF"), cfg.getInt("labelContainerColor"))
         assertEquals(ColorUtils.parse("#FFD97757"), cfg.getInt("themeColor"))
-        assertEquals(ColorUtils.parse("#FFB4532A"), cfg.getInt("secondaryThemeColor"))
+        // 栏色 = mutedColor（该主题没有 tabBackgroundColor），夜间由浅色派生
+        assertEquals(ColorUtils.parse("#FFE7E2D8"), cfg.getInt("secondaryThemeColor"))
+        assertTrue(ColorUtils.isDark(cfg.getInt("secondaryThemeColorNight")))
+        assertTrue(cfg.getBoolean("enableBlur"))
+        assertTrue(cfg.getBoolean("enableProgressiveBlur"))
+        assertEquals(35, cfg.getInt("bottomBarOpacity"))
         assertEquals(ColorUtils.parse("#FF1C1917"), cfg.getInt("primaryTextColor"))
         assertEquals(ColorUtils.parse("#FF78716C"), cfg.getInt("secondaryTextColor"))
         assertEquals(ColorUtils.parse("#FFF0EDE6"), cfg.getInt("bookshelfCardColor"))

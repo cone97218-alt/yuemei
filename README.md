@@ -2,7 +2,7 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.1.3，约 9.3 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.2.0，约 9.3 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - 样例主题：[samples/](samples/)
@@ -52,10 +52,12 @@ App 主题库右上角有一个刷新按钮：
 └─ update.json             在线更新清单
 ```
 
-## 当前版本要点（v1.1.3）
+## 当前版本要点（v1.2.0）
 
+- v1.2.0 界面重做：中性底色 + 白色卡片 + 悬浮胶囊底栏；说明文字收进可展开卡片；按钮文字统一单行不换行。
+- v1.2.0 修复 MD3 顶栏/底栏纯色不透明：`secondaryThemeColor` 改取 Reeden 的 `tabBackgroundColor/mutedColor`、ARC 的 `bottomBackground`（MD3 实际拿它画顶/底栏）；带背景图时自动开启 `enableBlur + enableProgressiveBlur`、`bottomBarOpacity=35`，得到半透明毛玻璃栏。
 - Reeden → MD3 深度映射：
-  - 应用界面：`primaryColor→themeColor`、`accentColor→secondaryThemeColor`、`backgroundColor→themeBackgroundColor`、`foregroundColor→primaryTextColor`、`mutedForegroundColor→secondaryTextColor`、`cardColor→labelContainerColor`（保留半透明）、`mutedColor/tabBackgroundColor→底栏`、`borderColor→outline`、`shelfColor→bookshelfCardColor`、`dividerColor→分割线`、`inputBackgroundColor→bookInfoInputColor`、`cardRadius→卡片圆角`；
+  - 应用界面：`primaryColor→themeColor`、`accentColor→阅读强调色`、`backgroundColor→themeBackgroundColor`、`foregroundColor→primaryTextColor`、`mutedForegroundColor→secondaryTextColor`、`cardColor→labelContainerColor`（保留半透明）、`tabBackgroundColor/mutedColor→secondaryThemeColor（顶/底栏底色）`、`borderColor→outline`、`shelfColor→bookshelfCardColor`、`dividerColor→分割线`、`inputBackgroundColor→bookInfoInputColor`、`cardRadius→卡片圆角`；
   - 阅读页：解析 `reader_schema/<id>/schema.json` 得到真正的阅读背景/文字/强调色、背景图、透明度与字号/行距/段距/左右边距；
   - 资源：`light|dark/theme_bg.img`、`light|dark/card_bg.img`、`cover_gallery/<id>/`（按 1、2、10 数字序）、`navbar_pack/<id>/`（`_normal/_selected`，SVG 跳过并提示）；
   - `dark.enabled=false` 的主题不再误用残留色，按浅色自动派生深色；

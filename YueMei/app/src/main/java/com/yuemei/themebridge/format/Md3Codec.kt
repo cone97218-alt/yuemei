@@ -89,11 +89,12 @@ object Md3Codec {
         return if (!night) {
             ModeColors(
                 primary = c("themeColor"),
-                secondary = c("secondaryThemeColor"),
                 background = c("themeBackgroundColor"),
                 surface = c("labelContainerColor"),
                 onBackground = c("primaryTextColor"),
                 onSurfaceVariant = c("secondaryTextColor"),
+                // MD3 的 secondaryThemeColor 实际是顶栏/底栏底色
+                bottomBar = c("secondaryThemeColor"),
                 shelf = c("bookshelfCardColor"),
                 divider = divider,
                 inputBackground = c("bookInfoInputColor"),
@@ -101,11 +102,11 @@ object Md3Codec {
         } else {
             ModeColors(
                 primary = c("themeColorNight") ?: c("themeColor"),
-                secondary = c("secondaryThemeColorNight") ?: c("secondaryThemeColor"),
                 background = c("themeBackgroundColorNight") ?: c("themeBackgroundColor"),
                 surface = c("labelContainerColorNight") ?: c("labelContainerColor"),
                 onBackground = c("primaryTextColorNight") ?: c("primaryTextColor"),
                 onSurfaceVariant = c("secondaryTextColorNight") ?: c("secondaryTextColor"),
+                bottomBar = c("secondaryThemeColorNight") ?: c("secondaryThemeColor"),
                 shelf = c("bookshelfCardColorDark") ?: c("bookshelfCardColor"),
                 divider = divider,
                 inputBackground = c("bookInfoInputColor"),

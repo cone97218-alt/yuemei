@@ -3,6 +3,7 @@ package com.yuemei.themebridge.ui.components
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -21,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -82,26 +85,43 @@ fun ResultSection(outcome: ConversionOutcome, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (file in outcome.files) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
-                        Text(file.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(
+                            file.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             file.name + " · " + formatSize(File(file.path).length()),
                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { shareGeneratedFile(context, file) }) { Text("分享/保存", fontSize = 12.sp) }
+                    TonalButton(
+                        text = "分享",
+                        onClick = { shareGeneratedFile(context, file) },
+                        icon = Icons.Default.Share,
+                        height = 38.dp,
+                    )
                 }
             }
         }
-        for (note in outcome.notes) {
-            NoteCard("· $note")
+        if (outcome.notes.isNotEmpty()) {
+            CollapsibleCard("转换说明（${outcome.notes.size}）") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (note in outcome.notes) HintLine(note)
+                }
+            }
         }
     }
 }
