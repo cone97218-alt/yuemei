@@ -162,7 +162,7 @@ fun LibraryScreen(
                         fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Caption(if (themes.isEmpty()) "导入主题包、.red 文件或截图即可开始" else "换个关键词或筛选条件试试")
+                    Caption(if (themes.isEmpty()) "导入主题包或截图" else "换个关键词或筛选条件试试")
                     if (themes.isEmpty()) {
                         Spacer(Modifier.height(16.dp))
                         PrimaryButton(text = "导入主题", onClick = onGoImport, modifier = Modifier.fillMaxWidth(0.55f))

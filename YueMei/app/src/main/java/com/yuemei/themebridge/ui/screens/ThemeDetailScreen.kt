@@ -1,6 +1,11 @@
 package com.yuemei.themebridge.ui.screens
 
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.AlertDialog
@@ -34,12 +40,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuemei.themebridge.AppViewModel
+import com.yuemei.themebridge.InspectSummary
 import com.yuemei.themebridge.UiState
+import com.yuemei.themebridge.engine.JsThemeEngine
+import com.yuemei.themebridge.format.ColorUtils
 import com.yuemei.themebridge.model.AppKind
 import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.store.ThemeStore
@@ -57,21 +71,14 @@ import com.yuemei.themebridge.ui.components.SectionHeader
 import com.yuemei.themebridge.ui.components.SegmentedControl
 import com.yuemei.themebridge.ui.components.SourceBadge
 import com.yuemei.themebridge.ui.components.TonalButton
+import com.yuemei.themebridge.ui.components.ToggleRow
 import com.yuemei.themebridge.ui.components.paletteOf
 
-/** 导入 MD3 的简短步骤（主题详情与转换页共用）。 */
-val MD3_STEPS = listOf(
-    "完整主题包：在转换结果里点「保存」存到手机，打开 MD3 →「我的」→ 主题设置 → 主题管理 → 导入主题，选中刚保存的 zip",
-    "阅读样式：直接点上面的「一键导入阅读样式」，导入后到阅读页 →「主题」列表里选用",
-    "自定义配色需要 Android 12 及以上",
+private val MD3_STEPS = listOf(
+    "主题：转 MD3 → 保存 zip → MD3 主题管理导入",
+    "阅读样式：点「导入阅读样式」后在阅读页选用",
+    "自定义配色需 Android 12+",
 )
-
-const val MD3_GUIDE =
-    "MD3 导入步骤：\n" +
-        "1. 先点「分享/保存」把 *MD3主题包.zip 发到手机文件、微信/QQ 文件传输助手或直接保存；\n" +
-        "2. 打开 MD3 版阅读 →「我的」→「主题设置」→「主题管理」→ 导入主题，选中刚保存的 zip；\n" +
-        "3. 主题包里带阅读样式（*MD3阅读样式.zip）时：打开一本书 → 阅读界面 → 样式/主题列表 → 导入样式，选择该 zip；\n" +
-        "4. 自定义配色与动态取色需要 Android 12 及以上；若界面颜色没变，确认主题设置里已选中导入的主题。"
 
 @Composable
 fun ThemeDetailScreen(
@@ -80,11 +87,49 @@ fun ThemeDetailScreen(
     state: UiState,
     vm: AppViewModel,
     onBack: () -> Unit,
+    onEdit: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var dark by remember(theme.id) { mutableStateOf(false) }
     var previewKind by remember(theme.id) { mutableStateOf("shelf") }
     var confirmDelete by remember(theme.id) { mutableStateOf(false) }
+
+    var hfTarget by remember(theme.id) { mutableStateOf(if (theme.source == AppKind.MD3) AppKind.ARC else AppKind.MD3) }
+    var hfMode by remember(theme.id) { mutableStateOf("config") }
+    var hfScheme by remember(theme.id) { mutableStateOf("auto") }
+    var hfKey by remember(theme.id) { mutableStateOf("") }
+    var hfHighlights by remember(theme.id) { mutableStateOf(true) }
+    var hfFonts by remember(theme.id) { mutableStateOf(false) }
+    var progressSvg by remember(theme.id) { mutableStateOf("") }
+    var progressName by remember(theme.id) { mutableStateOf("") }
+
+    val svgPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                val name = uri.lastPathSegment?.substringAfterLast('/') ?: "progress.svg"
+                val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+                if (text.contains("<svg", ignoreCase = true)) {
+                    progressSvg = text
+                    progressName = name
+                } else vm.toast("请选择 SVG 文件")
+            }
+        }
+    }
+
+    fun buildOptions(): JsThemeEngine.Options {
+        val isKey = hfKey.trim().length > 32
+        return JsThemeEngine.Options(
+            layoutMode = if (hfTarget == AppKind.ARC) hfMode else "config",
+            templateScheme = hfScheme,
+            includeHighlights = hfHighlights,
+            exportFonts = hfFonts,
+            password = if (!isKey) hfKey.trim() else "",
+            redKey = if (isKey) hfKey.trim() else "",
+            progressSvg = if (hfTarget == AppKind.ARC && hfMode == "template") progressSvg else "",
+            progressName = if (hfTarget == AppKind.ARC && hfMode == "template") progressName else "",
+        )
+    }
 
     Column(modifier.fillMaxSize()) {
         Row(
@@ -96,6 +141,7 @@ fun ThemeDetailScreen(
                 theme.name, fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "编辑", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             IconButton(onClick = { vm.toggleFavorite(theme) }) {
                 Icon(
                     if (theme.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -114,103 +160,154 @@ fun ThemeDetailScreen(
         ) {
             // 预览
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(22.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(Modifier.padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SegmentedControl(
-                            options = listOf("shelf" to "书架", "reader" to "阅读"),
-                            selected = previewKind,
-                            onSelect = { previewKind = it },
-                        )
+                        SegmentedControl(listOf("shelf" to "书架", "reader" to "阅读"), previewKind, onSelect = { previewKind = it })
                         Spacer(Modifier.weight(1f))
-                        SegmentedControl(
-                            options = listOf("light" to "日间", "dark" to "夜间"),
-                            selected = if (dark) "dark" else "light",
-                            onSelect = { dark = it == "dark" },
-                        )
+                        SegmentedControl(listOf("light" to "日间", "dark" to "夜间"), if (dark) "dark" else "light", onSelect = { dark = it == "dark" })
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (previewKind == "shelf") {
+                        BookshelfMock(theme, dark, store, Modifier.fillMaxWidth().height(240.dp))
+                    } else {
+                        ReaderMock(theme, dark, store, Modifier.fillMaxWidth().height(240.dp))
                     }
                     Spacer(Modifier.height(10.dp))
-                    if (previewKind == "shelf") {
-                        BookshelfMock(theme, dark, store, Modifier.fillMaxWidth().height(300.dp))
-                    } else {
-                        ReaderMock(theme, dark, store, Modifier.fillMaxWidth().height(300.dp))
-                    }
-                    Spacer(Modifier.height(12.dp))
                     Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Caption("日间")
                         Spacer(Modifier.width(6.dp))
-                        ColorDots(paletteOf(theme, false), 15.dp)
+                        ColorDots(paletteOf(theme, false), 14.dp)
                         Spacer(Modifier.weight(1f))
                         Caption("夜间")
                         Spacer(Modifier.width(6.dp))
-                        ColorDots(paletteOf(theme, true), 15.dp)
+                        ColorDots(paletteOf(theme, true), 14.dp)
                     }
                 }
             }
 
-            // 转换操作：三个按钮等宽、单行文字
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                PrimaryButton(
-                    text = "转 MD3",
-                    onClick = { vm.convert(theme, AppKind.MD3, true) },
-                    enabled = state.busy == null,
-                    modifier = Modifier.weight(1f),
-                )
-                GhostButton(
-                    text = "转 ARC",
-                    onClick = { vm.convert(theme, AppKind.ARC, true) },
-                    enabled = state.busy == null,
-                    modifier = Modifier.weight(1f),
-                )
-                GhostButton(
-                    text = "转 Reeden",
-                    onClick = { vm.convert(theme, AppKind.REEDEN, true) },
-                    enabled = state.busy == null,
-                    modifier = Modifier.weight(1f),
-                )
+            // 快速转换
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    PrimaryButton(
+                        text = "转 MD3",
+                        onClick = { vm.convert(theme, AppKind.MD3, true) },
+                        enabled = state.busy == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostButton(
+                        text = "转 ARC",
+                        onClick = { vm.convert(theme, AppKind.ARC, true) },
+                        enabled = state.busy == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    GhostButton(
+                        text = "转 Reeden",
+                        onClick = { vm.convert(theme, AppKind.REEDEN, true) },
+                        enabled = state.busy == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostButton(
+                        text = "转 Readingo",
+                        onClick = { vm.convert(theme, AppKind.READINGO, true) },
+                        enabled = state.busy == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
-            var hfTarget by remember(theme.id) { mutableStateOf(if (theme.source == AppKind.MD3) AppKind.ARC else AppKind.MD3) }
-            var hfKey by remember(theme.id) { mutableStateOf("") }
-            CollapsibleCard("高精度转换（高亮规则 / 阅读模板 / 加密包）") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Caption("使用内置成熟转换引擎处理原导入包，保留内置快速转换难以迁移的高亮规则、页面装饰、Archive 阅读模板与字体等资源（产物可保存/分享，并自动入库首个主题包）。")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        for (k in listOf(AppKind.MD3, AppKind.ARC, AppKind.REEDEN, AppKind.READINGO)) {
-                            val selected = hfTarget == k
-                            if (selected) {
-                                PrimaryButton(text = k.short, onClick = { hfTarget = k }, modifier = Modifier.weight(1f), height = 38.dp)
-                            } else {
-                                GhostButton(text = k.short, onClick = { hfTarget = k }, modifier = Modifier.weight(1f), height = 38.dp)
+            // 高精度转换
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader("高精度转换")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Caption("目标", modifier = Modifier.width(34.dp))
+                        SegmentedControl(
+                            listOf(
+                                AppKind.MD3 to "MD3", AppKind.ARC to "ARC",
+                                AppKind.REEDEN to "Reeden", AppKind.READINGO to "Readingo",
+                            ).map { it.first.name to it.second },
+                            hfTarget.name, onSelect = { hfTarget = AppKind.valueOf(it) })
+                    }
+                    if (hfTarget == AppKind.ARC) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Caption("模式", modifier = Modifier.width(34.dp))
+                            SegmentedControl(listOf("config" to "排版", "template" to "模板"), hfMode, onSelect = { hfMode = it })
+                        }
+                        if (hfMode == "template") {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Caption("配色", modifier = Modifier.width(34.dp))
+                                SegmentedControl(listOf("auto" to "自动", "light" to "浅", "dark" to "深"), hfScheme, onSelect = { hfScheme = it })
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Caption("进度条", modifier = Modifier.width(46.dp))
+                                GhostButton(
+                                    text = if (progressName.isBlank()) "选择 SVG" else progressName.take(14),
+                                    onClick = { svgPicker.launch(arrayOf("*/*")) },
+                                    enabled = state.busy == null,
+                                    modifier = Modifier.weight(1f),
+                                    height = 34.dp,
+                                )
+                                if (progressName.isNotBlank()) {
+                                    Spacer(Modifier.width(6.dp))
+                                    GhostButton(
+                                        text = "清除",
+                                        onClick = { progressSvg = ""; progressName = "" },
+                                        height = 34.dp,
+                                    )
+                                }
                             }
                         }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        ToggleRow("保留高亮", hfHighlights, Modifier.weight(1f)) { hfHighlights = it }
+                        ToggleRow("导出字体", hfFonts, Modifier.weight(1f)) { hfFonts = it }
+                    }
                     OutlinedTextField(
-                        value = hfKey, onValueChange = { hfKey = it },
-                        label = { Text("密码 / redKey（仅加密包需要）", fontSize = 11.sp) },
-                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        value = hfKey,
+                        onValueChange = { hfKey = it },
+                        label = { Text("密码 / redKey", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    PrimaryButton(
-                        text = "高精度转换为 ${hfTarget.short}",
-                        onClick = {
-                            val isKey = hfKey.length > 32
-                            vm.convertHighFidelity(theme, hfTarget, redKey = if (isKey) hfKey.trim() else "", password = if (!isKey) hfKey else "")
-                        },
-                        enabled = state.busy == null,
-                        modifier = Modifier.fillMaxWidth(), height = 42.dp,
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        GhostButton(
+                            text = "检查",
+                            onClick = { vm.inspectTheme(theme, buildOptions()) },
+                            enabled = state.busy == null,
+                            modifier = Modifier.weight(1f),
+                            height = 40.dp,
+                        )
+                        PrimaryButton(
+                            text = "开始转换",
+                            onClick = { vm.convertHighFidelity(theme, hfTarget, buildOptions()) },
+                            enabled = state.busy == null,
+                            modifier = Modifier.weight(1.5f),
+                            height = 40.dp,
+                        )
+                    }
+                    state.inspect?.let { ins ->
+                        InspectCard(ins, onClear = { vm.clearInspect() })
+                    }
                 }
             }
 
-            // 发送到 MD3：阅读样式可以直接送进 MD3 的阅读主题列表
+            // 发送到 MD3
             SectionHeader("发送到 MD3")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 TonalButton(
-                    text = "一键导入阅读样式",
+                    text = "导入阅读样式",
                     onClick = { vm.importReadStyleToMd3(theme) },
                     enabled = theme.reader?.isEmpty() == false,
                     modifier = Modifier.weight(1.3f),
@@ -223,20 +320,10 @@ fun ThemeDetailScreen(
                     height = 42.dp,
                 )
             }
-            Caption(
-                if (theme.reader?.isEmpty() == false) {
-                    "阅读样式会直接送进 MD3 的阅读主题列表；完整主题包（背景图、毛玻璃、封面、底栏图标）需「转 MD3」后保存，再到 MD3 主题管理导入"
-                } else {
-                    "这个主题没有阅读样式；完整主题包需「转 MD3」后保存，再到 MD3 主题管理导入"
-                }
-            )
 
             if (state.outcome != null && state.outcomeThemeName == theme.name) {
-                SectionHeader("转换结果 · ${state.outcomeTarget?.short ?: ""}")
+                SectionHeader("转换结果")
                 ResultSection(state.outcome!!)
-                if (state.outcomeTarget != null) {
-                    HintLine("转换结果已存入主题库，可在主题库里继续预览、再次转换或发送到 MD3")
-                }
             }
 
             // 主题信息
@@ -254,43 +341,50 @@ fun ThemeDetailScreen(
                             )
                         }
                     }
-                    InfoRow("阅读样式") {
+                    InfoRow("阅读") {
                         val r = theme.reader
                         Text(
                             if (r == null || r.isEmpty()) "无" else buildString {
                                 append("有")
                                 r.fontSize?.let { append(" · 字号 $it") }
-                                if (r.light.bgImage != null || r.dark.bgImage != null) append(" · 带背景图")
+                                if (r.light.bgImage != null || r.dark.bgImage != null) append(" · 背景图")
                             },
                             fontSize = 12.sp,
                         )
                     }
-                    InfoRow("图片资源") {
+                    InfoRow("图片") {
                         Text(
                             buildList {
-                                if (theme.assets.bgLight != null || theme.assets.bgDark != null) add("背景图")
-                                if (theme.assets.panelLight != null || theme.assets.panelDark != null) add("卡片背景")
+                                if (theme.assets.bgLight != null || theme.assets.bgDark != null) add("背景")
+                                if (theme.assets.panelLight != null || theme.assets.panelDark != null) add("卡片")
                                 if (theme.assets.coverLight.isNotEmpty() || theme.assets.coverDark.isNotEmpty()) {
-                                    add("封面 ${theme.assets.coverLight.size + theme.assets.coverDark.size} 张")
+                                    add("封面 ${theme.assets.coverLight.size + theme.assets.coverDark.size}")
                                 }
-                                if (theme.assets.navIcons.isNotEmpty()) add("导航图标 ${theme.assets.navIcons.size} 个")
+                                if (theme.assets.navIcons.isNotEmpty()) add("图标 ${theme.assets.navIcons.size}")
                                 if (theme.assets.font != null) add("字体")
                             }.joinToString(" · ").ifEmpty { "无" },
                             fontSize = 12.sp, lineHeight = 18.sp,
+                        )
+                    }
+                    if (theme.notes.any { it.contains("图片资源区") || it.contains("手动映射") }) {
+                        GhostButton(
+                            text = "图片映射",
+                            onClick = { vm.openRedMapping(theme) },
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 36.dp,
                         )
                     }
                 }
             }
 
             if (theme.notes.isNotEmpty()) {
-                CollapsibleCard("解析说明（${theme.notes.size}）") {
+                CollapsibleCard("解析说明") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (n in theme.notes) HintLine(n)
                     }
                 }
             }
-
-            CollapsibleCard("导入到 MD3 的步骤") {
+            CollapsibleCard("导入到 MD3") {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (s in MD3_STEPS) HintLine(s)
                 }
@@ -303,7 +397,7 @@ fun ThemeDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除主题") },
-            text = { Text("确定从主题库删除「${theme.name}」吗？已导出的文件不受影响。") },
+            text = { Text("删除「${theme.name}」？") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
@@ -317,11 +411,60 @@ fun ThemeDetailScreen(
 }
 
 @Composable
+private fun InspectCard(ins: InspectSummary, onClear: () -> Unit) {
+    val colors = ins.colors.mapNotNull { (_, hex) -> ColorUtils.parse(hex)?.let { Color(it) } }
+    val bitmap = remember(ins.previewBase64) {
+        ins.previewBase64?.let { b64 ->
+            runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull()?.let { bytes ->
+                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+            }
+        }
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOf(ins.format, ins.name).filter { it.isNotBlank() }.joinToString(" · "),
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(onClick = onClear) { Text("收起", fontSize = 11.sp) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (bitmap != null) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(54.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (colors.isNotEmpty()) ColorDots(colors, 14.dp)
+                    if (ins.details.isNotEmpty()) Caption(ins.details.joinToString(" · "))
+                }
+            }
+            if (ins.warnings.isNotEmpty()) {
+                Text(
+                    ins.warnings.joinToString("；"),
+                    fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun InfoRow(label: String, value: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(64.dp),
+            modifier = Modifier.width(52.dp),
         )
         Column(Modifier.weight(1f)) { value() }
     }

@@ -1,14 +1,14 @@
 {
-  "versionCode": 12,
-  "versionName": "1.7.0",
+  "versionCode": 13,
+  "versionName": "1.8.0",
   "publishedAt": "2026-12-24",
-  "notes": "【网盘直接下载与导入】新增网盘会话内目录浏览与文件下载：百度网盘支持提取码验证(wxlist/share/list)、sharedownload 直链、登录后临时转存「/阅美临时下载」+ 多 UA/PCS/locatedownload 探测下载并自动清理转存文件；123 云盘公开分享支持免登录解析直链；夸克/UC、阿里云盘、迅雷支持登录后转存下载与清理；蓝奏云支持提取码、文件夹列表与 acw_sc__v2 抗爬 Cookie 原生计算。\n【内置网页接管与安全验证】遇到网盘风控、人机验证或必须登录的限制时，自动弹出内置 WebView：登录 Cookie 自动同步回 App；WebView 里点击下载会被 DownloadListener 捕获并用相同 Cookie/UA 直接下载导入主题库；迅雷/阿里云盘自动从 localStorage 抓取 Token。\n【链接识别升级】严格按主机名匹配网盘，拒绝 pan.baidu.com.evil.com 等仿冒域名；新增 UC、蓝奏优享、天翼云盘、移动云盘、115、飞鸡盘识别；自动从链接 pwd 参数或分享文案「提取码：xxxx」提取提取码；加密主题导入自动弹出密码/redKey 输入框。\n【高精度 JS 转换引擎】内置 Orange v2.10 同源 theme-converter.js（在独立无头 WebView 中运行），支持 RED/MD3/ARC/RG 全部 12 个跨格式方向、高亮规则、Archive 阅读模板包，流式分块写出文件；解锁 RED10 重建资源转换并支持 WebView Web Crypto redKey AES-GCM 解密。\n【格式与加密包补全】新增 Readingo 导出（明文 .rgshare 与内置密钥加密 .rgshare2）；ARC 导出新增 appearance_kit 完整主题包与独立阅读排版包；支持导入 Archive 排版包；实现 RED10（RED\\x10）redKey 清单解密（SHA-256 逐文件校验、水印段校验）与无密钥明文资源扫描重建。\n【字段映射按 Orange 校准】修复 Reeden .red 导出第 4 字节误写为 ASCII '4'(0x34) 的问题，改为标准 0x04（内置暖阳样例同步修正）；行距/段距采用 Orange 物理行高模型换算，字距按 em 换算，textBold/titleBold 写入标准 100..900 字重；boundTitleStyle CSS 解析标题字重与颜色；页眉页脚模式/字号、titleSize 绝对化、下划线模式(underlineMode)、bgStr 纯文件名、darkStatusIconNight 按背景亮度判断、高亮规则随原始 readConfig 透传。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.7.0.apk",
+  "notes": "【高精度转换高级选项】主题详情可直接选择目标格式（MD3/ARC/Reeden/Readingo）；转 ARC 支持「排版 / 模板」与模板配色（自动/浅/深）、自定义进度条 SVG；可开关保留高亮与导出字体，并新增「检查」查看格式、配色摘要与背景预览。\n【RED10 图片映射】无 redKey 重建的 RED 10 主题支持在主题详情打开「图片映射」，为日/夜背景、卡片、阅读背景、封面、启动图与 6 个底栏槽位手动指定图片后重新生成主题。\n【工具页】新增底部「工具」：高亮规则可批量解析 Reeden 主题/规则 JSON，勾选后导出 MD3 规则组、文本、MD3 含排版包或 Archive 高亮包；模板工坊可基于主题生成 Archive 阅读模板，并在线编辑名称、描述、CSS 与页面 HTML 后重新打包导出。\n【主题编辑器】主题详情右上角进入编辑：日/夜配色、阅读底色/文字/字号/行距/段距/边距/字距/标题/下划线/透明度，以及卡片圆角、背景模糊、描边，全部实时预览并保存回主题库。\n【修复与优化】旧版 ARC theme.json 主题包直接高精度转换时自动转为 appearance_kit + 排版包再交给引擎；界面文案整体精简，操作更直接。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.8.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.7.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.7.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.7.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.7.0/yuemei-1.7.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.8.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.8.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.8.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.8.0/yuemei-1.8.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

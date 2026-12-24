@@ -618,7 +618,7 @@ object ThemeEncoder {
     }
 
     /** Archive 阅读排版包（readConfig.json：pageAnim 用 Archive 序号、titleSize 用差值、underlineMode、bgStr 带 Archive bg 目录）。 */
-    private fun arcLayoutZip(theme: UnifiedTheme, assets: AssetSource): ByteArray {
+    fun arcLayoutZip(theme: UnifiedTheme, assets: AssetSource): ByteArray {
         val reader = theme.reader
         val entries = LinkedHashMap<String, ByteArray>()
         val warnings = ArrayList<String>()

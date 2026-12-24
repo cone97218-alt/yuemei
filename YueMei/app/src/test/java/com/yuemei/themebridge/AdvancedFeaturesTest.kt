@@ -7,6 +7,7 @@ import com.yuemei.themebridge.format.DecodeContext
 import com.yuemei.themebridge.format.ReedenCodec
 import com.yuemei.themebridge.format.ReadingoExporter
 import com.yuemei.themebridge.format.ThemeDecoder
+import com.yuemei.themebridge.format.TemplatePack
 import com.yuemei.themebridge.format.ThemeEncoder
 import com.yuemei.themebridge.format.ZipUtils
 import com.yuemei.themebridge.model.AppKind
@@ -346,5 +347,33 @@ class AdvancedFeaturesTest {
         assertEquals(2, rc.getInt("underlineMode"))
         assertTrue(rc.getBoolean("underline"))
         assertTrue(rc.getBoolean("dottedLine"))
+    }
+
+    @Test
+    fun templatePack_parseEditAndRebuildZip() {
+        val raw = JSONObject()
+            .put("id", "abc")
+            .put("name", "暖阳")
+            .put("description", "desc")
+            .put("type", "paged")
+            .put("schemaVersion", 1)
+            .put("css", ":root { --reader-font-size: 17px; }")
+            .put("firstPageHtml", "<div class='head'>{{title}}</div>")
+            .put("otherPageHtml", "<div class='body'>{{content}}</div>")
+            .put("javascript", "console.log('runtime')")
+        val zip = ZipUtils.zip(mapOf("readerTemplate.json" to raw.toString().toByteArray(Charsets.UTF_8)))
+        val draft = TemplatePack.parseZip("暖阳_Archive阅读模板.zip", zip)
+        assertNotNull(draft)
+        assertEquals("暖阳", draft!!.name)
+        assertEquals("paged", draft.raw.optString("type"))
+        val edited = draft.copy(name = "新模板", css = ":root { --reader-font-size: 20px; }", description = "新描述")
+        val rebuilt = TemplatePack.buildZip(edited)
+        val back = TemplatePack.parseZip("x.zip", rebuilt)!!
+        assertEquals("新模板", back.name)
+        assertEquals(":root { --reader-font-size: 20px; }", back.css)
+        assertEquals("新描述", back.description)
+        // 未编辑字段（javascript/id）保留
+        assertEquals("abc", back.raw.optString("id"))
+        assertEquals("console.log('runtime')", back.raw.optString("javascript"))
     }
 }

@@ -8,6 +8,7 @@ import com.yuemei.themebridge.format.DecodeContext
 import com.yuemei.themebridge.format.RedPrivateCodec
 import com.yuemei.themebridge.format.ThemeDecoder
 import com.yuemei.themebridge.format.ThemeEncoder
+import com.yuemei.themebridge.format.ZipUtils
 import com.yuemei.themebridge.model.AppKind
 import com.yuemei.themebridge.model.ConversionOutcome
 import com.yuemei.themebridge.model.UnifiedTheme
@@ -93,18 +94,71 @@ class ThemeRepository(private val context: Context) {
         return ThemeEncoder.convert(theme, target, store.assetSource(theme.id), outDir, includeReader)
     }
 
-    /** 高精度转换（在 WebView 中运行 Orange 同源 theme-converter.js，支持全部 12 个跨格式方向、高亮规则、阅读模板与加密包）。 */
+    private fun highFidelityInputs(theme: UnifiedTheme, extraInput: ByteArray? = null): List<ByteArray> {
+        val original = store.loadOriginalPackage(theme.id)
+            ?: throw IllegalStateException("缺少原始导入包，请重新导入原文件")
+        val inputs = ArrayList<ByteArray>()
+        if (theme.source == AppKind.ARC && !isOrangeArcPackage(original)) {
+            // 旧版 ARC theme.json 包先转为 appearance_kit + 排版包，再交给高精度引擎
+            val assets = store.assetSource(theme.id)
+            inputs.add(ThemeEncoder.arcAppearanceKitZip(theme, assets))
+            if (theme.reader?.isEmpty() == false) {
+                runCatching { inputs.add(ThemeEncoder.arcLayoutZip(theme, assets)) }
+            }
+        } else {
+            inputs.add(original)
+        }
+        if (extraInput != null) inputs.add(extraInput)
+        return inputs
+    }
+
+    private fun isOrangeArcPackage(bytes: ByteArray): Boolean {
+        val entries = runCatching { ZipUtils.unzip(bytes) }.getOrNull() ?: return false
+        return entries.keys.any { it == "appearance_kit.json" || it.endsWith("/appearance_kit.json") || it.substringAfterLast('/').equals("readConfig.json", true) }
+    }
+
+    /** 高精度转换（内置 Orange 同源转换引擎）。 */
     suspend fun convertHighFidelity(
         theme: UnifiedTheme,
         target: AppKind,
         options: JsThemeEngine.Options = JsThemeEngine.Options(),
         extraInput: ByteArray? = null,
     ): ConversionOutcome {
-        val original = store.loadOriginalPackage(theme.id)
-            ?: throw IllegalStateException("该主题没有保存原始导入包（可能来自内置样例或旧版本），无法使用高精度引擎；请重新从原始文件导入后再试")
-        val inputs = if (extraInput != null) listOf(original, extraInput) else listOf(original)
+        val inputs = highFidelityInputs(theme, extraInput)
         val outDir = File(exportsDir, ThemeEncoder.safeName(theme.name))
         return JsThemeEngine.convert(context, theme.source, target, inputs, options, outDir)
+    }
+
+    /** 转换前检查输入，返回 JSON 摘要。 */
+    suspend fun inspectHighFidelity(theme: UnifiedTheme, options: JsThemeEngine.Options = JsThemeEngine.Options()): String {
+        val inputs = highFidelityInputs(theme)
+        return JsThemeEngine.inspect(context, theme.source, inputs, options)
+    }
+
+    suspend fun inspectHighlights(ruleFiles: List<Pair<String, ByteArray>>, layout: Pair<String, ByteArray>?): String {
+        return JsThemeEngine.inspectHighlights(
+            context,
+            ruleFiles.map { JsThemeEngine.HighlightFile(it.first, it.second) },
+            layout?.let { JsThemeEngine.HighlightFile(it.first, it.second) },
+        )
+    }
+
+    suspend fun exportHighlights(
+        ruleFiles: List<Pair<String, ByteArray>>,
+        layout: Pair<String, ByteArray>?,
+        exportMode: String,
+        selectedKeys: List<String>,
+        groupName: String,
+        enableSelected: Boolean,
+        syncTitleAlignment: Boolean,
+    ): ConversionOutcome {
+        val opts = org.json.JSONObject().put("enableSelected", enableSelected).put("syncTitleAlignment", syncTitleAlignment)
+        return JsThemeEngine.exportHighlights(
+            context,
+            ruleFiles.map { JsThemeEngine.HighlightFile(it.first, it.second) },
+            layout?.let { JsThemeEngine.HighlightFile(it.first, it.second) },
+            exportMode, selectedKeys, groupName, opts, exportsDir,
+        )
     }
 
     /** 高精度转换产物导出后，同时返回主题库可识别的首个主题包文件路径（用于入库）。 */

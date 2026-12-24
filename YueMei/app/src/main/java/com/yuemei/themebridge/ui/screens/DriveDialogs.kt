@@ -73,14 +73,14 @@ fun DriveBrowserHost(state: UiState, vm: AppViewModel) {
         var pwd by remember(prompt.fileName) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { vm.dismissPasswordPrompt() },
-            title = { Text("输入解压密码 / redKey") },
+            title = { Text("输入密码") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("「${prompt.fileName}」需要密码或密钥：${prompt.message}", fontSize = 13.sp)
-                    OutlinedTextField(value = pwd, onValueChange = { pwd = it }, label = { Text("密码 / redKey") }, singleLine = true)
+                    Text("${prompt.fileName}：${prompt.message}", fontSize = 13.sp, maxLines = 3)
+                    OutlinedTextField(value = pwd, onValueChange = { pwd = it }, label = { Text("密码") }, singleLine = true)
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.retryPasswordPrompt(pwd) }, enabled = pwd.isNotBlank()) { Text("确定导入") } },
+            confirmButton = { TextButton(onClick = { vm.retryPasswordPrompt(pwd) }, enabled = pwd.isNotBlank()) { Text("确定") } },
             dismissButton = { TextButton(onClick = { vm.dismissPasswordPrompt() }) { Text("取消") } },
         )
     }
@@ -106,7 +106,7 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                     }
                     Column(Modifier.weight(1f)) {
                         Text(db.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Caption("当前目录：${db.folderStack.joinToString(" / ") { it.first }}")
+                        Caption(db.folderStack.joinToString(" / ") { it.first })
                     }
                     IconButton(onClick = { vm.closeDriveBrowser() }, enabled = db.downloadingId == null) {
                         Icon(Icons.Default.Close, contentDescription = "关闭")
@@ -118,24 +118,24 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                     OutlinedTextField(
                         value = db.password,
                         onValueChange = { vm.updateDriveBrowserPassword(it) },
-                        label = { Text("提取码/密码（无则留空）", fontSize = 11.sp) },
+                        label = { Text("提取码", fontSize = 11.sp) },
                         singleLine = true,
                         enabled = db.downloadingId == null,
                         modifier = Modifier.weight(1f),
                     )
-                    GhostButton(text = "验证/刷新", onClick = { vm.submitDriveBrowserPassword() }, enabled = !db.loading && db.downloadingId == null, height = 42.dp)
+                    GhostButton(text = "验证", onClick = { vm.submitDriveBrowserPassword() }, enabled = !db.loading && db.downloadingId == null, height = 42.dp)
                 }
 
                 // 备用操作栏
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TonalButton(
-                        text = "登录网盘",
+                        text = "登录",
                         onClick = { vm.openNetdiskLogin(db.link.kind, db.link) },
                         enabled = db.downloadingId == null,
                         modifier = Modifier.weight(1f), height = 38.dp,
                     )
                     GhostButton(
-                        text = "内置网页下载",
+                        text = "网页下载",
                         onClick = {
                             val curFolderWeb = if (db.folderStack.size > 1 && db.link.kind == LinkKind.BAIDU) db.link.url else db.link.url
                             vm.openWebViewDownload(curFolderWeb, db.title, db.link.kind)
@@ -162,7 +162,7 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 24.dp)) {
                         CircularProgressIndicator(modifier = Modifier.width(22.dp).height(22.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))
-                        Text("正在读取网盘目录…", fontSize = 13.sp)
+                        Text("读取目录…", fontSize = 13.sp)
                     }
                 }
 
@@ -293,7 +293,7 @@ private fun WebViewOverlayDialog(
                     )
                 }
                 Text(
-                    message.ifBlank { if (forLogin) "登录后点击右上角「完成登录」" else "在网页里点击文件下载，捕获到下载后自动保存并导入主题库" },
+                    message.ifBlank { if (forLogin) "登录后点右上角完成" else "在网页中点击下载，自动导入" },
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp), lineHeight = 16.sp,
                 )

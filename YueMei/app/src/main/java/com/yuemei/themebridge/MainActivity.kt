@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -54,9 +55,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.yuemei.themebridge.ui.components.UpdateDialog
 import com.yuemei.themebridge.ui.screens.DriveBrowserHost
+import com.yuemei.themebridge.ui.screens.RedMappingHost
 import com.yuemei.themebridge.ui.screens.InboxScreen
 import com.yuemei.themebridge.ui.screens.LibraryScreen
 import com.yuemei.themebridge.ui.screens.ThemeDetailScreen
+import com.yuemei.themebridge.ui.screens.ThemeEditorScreen
+import com.yuemei.themebridge.ui.screens.ToolsScreen
 import com.yuemei.themebridge.ui.theme.YueMeiTheme
 
 class MainActivity : ComponentActivity() {
@@ -120,6 +124,7 @@ private fun AppRoot(vm: AppViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editorId by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.message) {
@@ -130,10 +135,24 @@ private fun AppRoot(vm: AppViewModel) {
         }
     }
 
+    LaunchedEffect(state.remapResultThemeId) {
+        val id = state.remapResultThemeId
+        if (id != null) {
+            detailId = id
+            editorId = null
+            vm.consumeRemapResult()
+        }
+    }
+
     val detail = state.themes.firstOrNull { it.id == detailId }
     if (detailId != null && detail == null) detailId = null
+    val editorTheme = state.themes.firstOrNull { it.id == editorId }
+    if (editorId != null && editorTheme == null) editorId = null
 
-    BackHandler(enabled = detail != null) {
+    BackHandler(enabled = editorTheme != null) {
+        editorId = null
+    }
+    BackHandler(enabled = editorTheme == null && detail != null) {
         detailId = null
         vm.clearOutcome()
     }
@@ -142,13 +161,20 @@ private fun AppRoot(vm: AppViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (detail == null) {
+            if (detail == null && editorTheme == null) {
                 FloatingNavBar(tab = tab, onSelect = { tab = it })
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (detail != null) {
+            if (editorTheme != null) {
+                ThemeEditorScreen(
+                    theme = editorTheme,
+                    store = vm.repo.store,
+                    vm = vm,
+                    onBack = { editorId = null },
+                )
+            } else if (detail != null) {
                 ThemeDetailScreen(
                     theme = detail,
                     store = vm.repo.store,
@@ -158,6 +184,7 @@ private fun AppRoot(vm: AppViewModel) {
                         detailId = null
                         vm.clearOutcome()
                     },
+                    onEdit = { editorId = detail.id },
                 )
             } else {
                 when (tab) {
@@ -171,11 +198,13 @@ private fun AppRoot(vm: AppViewModel) {
                         updateChecking = state.updateChecking,
                         onCheckUpdate = { vm.openUpdateDialog() },
                     )
-                    else -> InboxScreen(state = state, vm = vm)
+                    1 -> InboxScreen(state = state, vm = vm)
+                    else -> ToolsScreen(state = state, vm = vm)
                 }
             }
 
             DriveBrowserHost(state = state, vm = vm)
+            RedMappingHost(state = state, vm = vm)
 
             if (state.updateDialog && state.updateInfo != null) {
                 UpdateDialog(state = state, currentVersion = vm.currentVersionName, vm = vm)
@@ -211,6 +240,7 @@ private data class NavItem(val label: String, val icon: ImageVector)
 private val NAV_ITEMS = listOf(
     NavItem("主题库", Icons.Default.Home),
     NavItem("导入", Icons.Default.AddCircle),
+    NavItem("工具", Icons.Default.Build),
 )
 
 /** 悬浮胶囊底栏。 */

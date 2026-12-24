@@ -74,10 +74,10 @@ fun UpdateDialog(state: UiState, currentVersion: String, vm: AppViewModel) {
                 }
                 if (state.updateError != null) NoteCard(state.updateError, isWarning = true)
                 if (state.updateApkPath != null && !state.updateDownloading) {
-                    NoteCard("安装包已下载完成（${formatSize(File(state.updateApkPath).length())}），正在打开安装界面；如果没弹出，点「安装更新」")
+                    NoteCard("已下载（${formatSize(File(state.updateApkPath).length())}），正在安装")
                 }
                 Text(
-                    "更新包托管在 GitHub：github.com/${AppViewModel.REPO}",
+                    "GitHub：github.com/${AppViewModel.REPO}",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

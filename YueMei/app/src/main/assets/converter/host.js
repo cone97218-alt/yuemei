@@ -383,5 +383,44 @@
     }
   };
 
+  function inspectSafe(value, depth) {
+    if (depth > 6 || value == null) return value;
+    if (value instanceof Uint8Array) return { __bytes: value.length };
+    if (typeof value === 'object') {
+      var out = Array.isArray(value) ? [] : {};
+      for (var k in value) {
+        if (k === 'zip' || k === 'parsed' || k === 'bytes' || k === 'themeInput' || k === 'layoutInput') continue;
+        if (k === 'preview' && value[k] && value[k].bytes) {
+          var b = value[k].bytes;
+          var u8 = b instanceof Uint8Array ? b : new Uint8Array(b);
+          out.previewMime = value[k].mime || 'image/png';
+          out.previewBase64 = u8.length <= 1048576 ? b64(u8) : '';
+          continue;
+        }
+        out[k] = inspectSafe(value[k], depth + 1);
+      }
+      return out;
+    }
+    return value;
+  }
+
+  window.runInspect = async function (job, source, urls, options) {
+    var N = window.ConvertNative;
+    try {
+      var inputs = [];
+      for (var i = 0; i < urls.length; i += 1) inputs.push(await fetchBytes(urls[i], '读取输入文件失败'));
+      var opts = normalizeOptions(options);
+      var result;
+      if (source === 'RED') result = await C.inspectReeden(inputs[0], opts);
+      else if (source === 'RG') result = await C.inspectReadingo(inputs[0], opts);
+      else if (source === 'ARC') result = await C.inspectArchiveInputs(inputs, opts);
+      else if (source === 'MD3') result = await C.inspectMd3Inputs(inputs, opts);
+      else throw new Error('暂不支持检查该格式');
+      N.jsonDone(job, JSON.stringify(inspectSafe(result, 0)));
+    } catch (e) {
+      N.fail(job, String((e && e.message) || e || '检查失败'));
+    }
+  };
+
   window.__converterReady = !!(C && window.JSZip && window.ProgressSvg);
 })();

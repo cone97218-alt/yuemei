@@ -94,7 +94,7 @@ fun InboxScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Caption("支持 MD3 / ARC / Reeden 主题包、Readingo 主题包（.rgshare / .rgshare2）与截图；其他 App 里「分享 → 阅美」也可以")
+                Caption("支持 MD3 / ARC / Reeden / Readingo 主题包与截图")
             }
         }
 
@@ -104,14 +104,14 @@ fun InboxScreen(
                 SectionHeader("粘贴链接或文本")
                 OutlinedTextField(
                     value = text, onValueChange = { text = it },
-                    placeholder = { Text("网盘分享链接、直链或 legado:// 链接", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)) },
+                    placeholder = { Text("网盘链接、直链或 legado://", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)) },
                     minLines = 3, maxLines = 5,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     GhostButton(
-                        text = "读取剪贴板",
+                        text = "剪贴板",
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
@@ -129,7 +129,7 @@ fun InboxScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Caption("直链与网盘都支持 App 内直接下载导入：网盘点「浏览并下载」直接读目录、转存下载；也可登录网盘 Cookie 或用内置网页接管下载")
+                Caption("直链与网盘均可直接下载导入")
             }
         }
 
@@ -143,7 +143,7 @@ fun InboxScreen(
             }
         }
         if (state.inbox.isEmpty()) {
-            Caption("还没有链接。粘贴一条网盘链接或 legado:// 链接试试。", modifier = Modifier.padding(horizontal = 4.dp))
+            Caption("暂无链接", modifier = Modifier.padding(horizontal = 4.dp))
         } else {
             for (link in state.inbox) {
                 InboxCard(
@@ -234,7 +234,7 @@ private fun InboxCard(
             if (isDrive) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     PrimaryButton(
-                        text = "浏览并直接下载", onClick = onBrowseDrive, enabled = !busy,
+                        text = "浏览下载", onClick = onBrowseDrive, enabled = !busy,
                         modifier = Modifier.weight(1.4f), height = 40.dp,
                     )
                     GhostButton(
@@ -244,11 +244,11 @@ private fun InboxCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     TonalButton(
-                        text = "登录网盘Cookie", onClick = onLogin, enabled = !busy,
+                        text = "登录", onClick = onLogin, enabled = !busy,
                         modifier = Modifier.weight(1f), height = 34.dp,
                     )
                     GhostButton(
-                        text = "用网盘App打开", onClick = { openExternalLink(context, link) },
+                        text = "网盘 App", onClick = { openExternalLink(context, link) },
                         modifier = Modifier.weight(1f), height = 34.dp,
                     )
                     GhostButton(

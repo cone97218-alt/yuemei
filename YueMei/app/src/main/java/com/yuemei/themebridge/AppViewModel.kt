@@ -17,6 +17,11 @@ import com.yuemei.themebridge.model.InboxLink
 import com.yuemei.themebridge.model.LinkKind
 import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.engine.JsThemeEngine
+import com.yuemei.themebridge.format.RedPrivateCodec
+import com.yuemei.themebridge.format.TemplatePack
+import com.yuemei.themebridge.format.ThemeEncoder
+import com.yuemei.themebridge.model.GeneratedFile
+import org.json.JSONObject
 import com.yuemei.themebridge.net.Downloader
 import com.yuemei.themebridge.net.drive.CookieVault
 import com.yuemei.themebridge.net.drive.DriveHttp
@@ -59,6 +64,73 @@ data class UiState(
     val driveBrowser: DriveBrowserState? = null,
     val webViewOverlay: WebViewOverlayState? = null,
     val passwordPrompt: PasswordPromptState? = null,
+    val inspect: InspectSummary? = null,
+    val toolOutcome: ConversionOutcome? = null,
+    val highlightTool: HighlightToolState? = null,
+    val templateDraft: TemplateDraftState? = null,
+    val redMapping: RedMappingState? = null,
+    val remapResultThemeId: String? = null,
+)
+
+data class InspectSummary(
+    val format: String,
+    val name: String,
+    val colors: List<Pair<String, String>>,
+    val previewBase64: String?,
+    val previewMime: String,
+    val details: List<String>,
+    val warnings: List<String>,
+)
+
+data class HighlightRuleUi(
+    val key: String,
+    val name: String,
+    val pattern: String,
+    val targetScope: Int,
+    val canEnable: Boolean,
+    val inlineFallback: Boolean,
+    val hasImage: Boolean,
+    val selected: Boolean,
+)
+
+data class HighlightToolState(
+    val ruleFileNames: List<String>,
+    val layoutFileName: String?,
+    val items: List<HighlightRuleUi>,
+    val warnings: List<String>,
+    val groupName: String = "高亮规则",
+    val exportMode: String = "json",
+    val enableSelected: Boolean = true,
+    val syncTitleAlignment: Boolean = true,
+    val parsing: Boolean = false,
+)
+
+data class TemplateDraftState(
+    val themeId: String,
+    val themeName: String,
+    val fileName: String,
+    val name: String,
+    val description: String,
+    val css: String,
+    val firstPageHtml: String,
+    val otherPageHtml: String,
+    val rawJson: String,
+)
+
+data class RedImageUi(
+    val index: Int,
+    val width: Int,
+    val height: Int,
+    val format: String,
+    val size: Int,
+)
+
+data class RedMappingState(
+    val themeId: String,
+    val themeName: String,
+    val fileName: String,
+    val images: List<RedImageUi>,
+    val roles: Map<String, Int> = emptyMap(),
 )
 
 data class DriveBrowserState(
@@ -308,7 +380,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     it.copy(
                         driveBrowser = it.driveBrowser?.copy(
                             items = items, loading = false, error = null, needPassword = false,
-                            statusNote = if (items.isEmpty()) "该目录为空" else "点击文件夹可进入；点击「下载并导入」直接下载主题包",
+                            statusNote = if (items.isEmpty()) "空目录" else null,
                         )
                     )
                 }
@@ -391,7 +463,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     it.copy(
                         driveBrowser = it.driveBrowser?.copy(
                             loading = false, items = emptyList(), error = e.message,
-                            statusNote = "你可以点击「登录网盘」扫码登录后自动重试，或点击「内置网页下载」直接下载",
+                            statusNote = "可登录或使用网页下载",
                         )
                     )
                 }
@@ -417,22 +489,22 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         if (node.isDir || db.downloadingId != null) return
         val client = DriveManager.clientFor(app, db.link.kind) ?: return
         val session = currentShare(db.link, db.password)
-        _state.update { it.copy(driveBrowser = it.driveBrowser?.copy(downloadingId = node.id, downloadProgress = 0f, statusNote = "准备下载 ${node.name}…")) }
+        _state.update { it.copy(driveBrowser = it.driveBrowser?.copy(downloadingId = node.id, downloadProgress = 0f, statusNote = "准备下载")) }
         viewModelScope.launch {
             try {
                 val destDir = File(repo.inboxDir, "netdisk")
                 val file = withContext(Dispatchers.IO) {
                     client.download(app, session, node, destDir) { done, total ->
                         val pct = if (total > 0) done.toFloat() / total else 0f
-                        _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(downloadProgress = pct, statusNote = "正在下载 ${node.name}（${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}）")) }
+                        _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(downloadProgress = pct, statusNote = "${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}")) }
                     }
                 }
-                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(statusNote = "已下载，正在解析主题包…")) }
+                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(statusNote = "解析中…")) }
                 val bytes = withContext(Dispatchers.IO) { file.readBytes() }
                 importFiles(listOf(file.name to bytes))
                 _state.update {
                     val cur = it.driveBrowser
-                    val updated = cur?.copy(downloadingId = null, downloadProgress = 1f, statusNote = "下载完成并已导入主题库：${file.name}")
+                    val updated = cur?.copy(downloadingId = null, downloadProgress = 1f, statusNote = "已导入：${file.name}")
                     it.copy(driveBrowser = updated)
                 }
             } catch (e: Exception) {
@@ -463,13 +535,13 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun openNetdiskLogin(kind: LinkKind, returnLink: InboxLink? = null) {
         val url = DriveManager.loginUrlFor(kind)
         _state.update {
-            it.copy(webViewOverlay = WebViewOverlayState(url, "登录网盘", kind, forLogin = true, message = "在下方网页扫码或账号登录后，点右上角「完成登录」即可抓取 Cookie"))
+            it.copy(webViewOverlay = WebViewOverlayState(url, "登录", kind, forLogin = true, message = "登录后点右上角完成"))
         }
     }
 
     fun openWebViewDownload(url: String, title: String, kind: LinkKind, message: String = "") {
         _state.update {
-            it.copy(webViewOverlay = WebViewOverlayState(url, title, kind, forLogin = false, message = message.ifBlank { "在网页中点击下载按钮，文件下载会自动开始并导入主题库" }))
+            it.copy(webViewOverlay = WebViewOverlayState(url, title, kind, forLogin = false, message = message.ifBlank { "在网页中点击下载，自动导入" }))
         }
     }
 
@@ -507,7 +579,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         val cs = CookieVault.load(app, DriveManager.vaultKey(ov.kind))
         CookieVault.syncFromWebView(ov.url, cs)
         CookieVault.save(app, DriveManager.vaultKey(ov.kind), cs)
-        _state.update { it.copy(webViewOverlay = null, message = "已保存网盘登录 Cookie") }
+        _state.update { it.copy(webViewOverlay = null, message = "已保存登录") }
         val cur = _state.value.driveBrowser
         if (cur != null && cur.link.kind == ov.kind) {
             openDriveBrowser(cur.link, cur.password)
@@ -518,7 +590,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun onWebViewDownloadCaptured(url: String, userAgent: String?, contentDisposition: String?, mimeType: String?) {
         val ov = _state.value.webViewOverlay ?: return
         viewModelScope.launch {
-            _state.update { it.copy(webViewOverlay = null, busy = "正在从网页下载捕获的文件…") }
+            _state.update { it.copy(webViewOverlay = null, busy = "正在下载…") }
             try {
                 val file = withContext(Dispatchers.IO) {
                     DriveManager.downloadFromWebView(app, ov.kind, url, userAgent, contentDisposition, mimeType, File(repo.inboxDir, "netdisk")) { done, total ->
@@ -528,7 +600,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     }
                 }
                 val bytes = withContext(Dispatchers.IO) { file.readBytes() }
-                _state.update { it.copy(busy = null, message = "已下载 ${file.name}，正在导入…") }
+                _state.update { it.copy(busy = null, message = "正在导入 ${file.name}") }
                 importFiles(listOf(file.name to bytes))
             } catch (e: Exception) {
                 _state.update { it.copy(busy = null, message = "网页下载失败：" + (e.message ?: "未知错误") + "。可重试或点「浏览器打开」") }
@@ -545,16 +617,13 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
-    // ---------------------------------------------------------------- 高精度 JS 引擎转换
+    // ---------------------------------------------------------------- 高精度引擎
 
-    fun convertHighFidelity(theme: UnifiedTheme, target: AppKind, redKey: String = "", password: String = "") {
+    fun convertHighFidelity(theme: UnifiedTheme, target: AppKind, options: JsThemeEngine.Options = JsThemeEngine.Options()) {
         viewModelScope.launch {
-            _state.update { it.copy(busy = "高精度引擎正在转换为 ${target.short}（保留高亮/排版细节）…") }
+            _state.update { it.copy(busy = "正在转换为 ${target.short}…") }
             try {
-                val outcome = withContext(Dispatchers.IO) {
-                    repo.convertHighFidelity(theme, target, JsThemeEngine.Options(redKey = redKey, password = password))
-                }
-                // 把第一个可识别的主题包也存进主题库，方便继续预览/再次转换
+                val outcome = withContext(Dispatchers.IO) { repo.convertHighFidelity(theme, target, options) }
                 val firstPkg = outcome.files.firstOrNull { f ->
                     val n = f.name.lowercase()
                     n.endsWith(".zip") || n.endsWith(".red") || n.endsWith(".rgshare") || n.endsWith(".rgshare2")
@@ -562,7 +631,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (firstPkg != null) {
                     runCatching {
                         withContext(Dispatchers.IO) {
-                            val f = java.io.File(firstPkg.path)
+                            val f = File(firstPkg.path)
                             repo.importBytes(f.name, f.readBytes())
                         }
                     }
@@ -571,14 +640,334 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         busy = null, themes = list, outcome = outcome, outcomeThemeName = theme.name, outcomeTarget = target,
-                        message = "高精度转换完成，共生成 ${outcome.files.size} 个文件（点「分享/保存」导出）",
+                        message = "转换完成，生成 ${outcome.files.size} 个文件",
                     )
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(busy = null, message = "高精度转换失败：" + (e.message ?: "未知错误")) }
+                _state.update { it.copy(busy = null, message = "转换失败：" + (e.message ?: "未知错误")) }
             }
         }
     }
+
+    fun inspectTheme(theme: UnifiedTheme, options: JsThemeEngine.Options = JsThemeEngine.Options()) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在检查…") }
+            try {
+                val json = withContext(Dispatchers.IO) { repo.inspectHighFidelity(theme, options) }
+                _state.update { it.copy(busy = null, inspect = parseInspect(json)) }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "检查失败：" + (e.message ?: "未知错误")) }
+            }
+        }
+    }
+
+    fun clearInspect() = _state.update { it.copy(inspect = null) }
+
+    private fun parseInspect(json: String): InspectSummary {
+        val obj = runCatching { JSONObject(json) }.getOrNull()
+            ?: return InspectSummary("未知", "", emptyList(), null, "image/png", emptyList(), emptyList())
+        val colors = ArrayList<Pair<String, String>>()
+        obj.optJSONObject("colors")?.let { c ->
+            for (k in c.keys()) {
+                val v = c.optString(k)
+                if (v.startsWith("#")) colors.add(k to v)
+            }
+        }
+        val warnings = ArrayList<String>()
+        obj.optJSONArray("warnings")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(warnings::add)
+        }
+        val details = ArrayList<String>()
+        obj.optString("resources").takeIf { it.isNotBlank() }?.let { details.add("资源 $it") }
+        if (obj.optBoolean("hasTheme", false)) details.add("应用主题")
+        if (obj.optBoolean("hasLayout", false)) details.add("阅读排版")
+        if (obj.optBoolean("privateFormat", false)) details.add("RED 10 加密包")
+        obj.optJSONObject("layouts")?.let { l ->
+            val keys = l.keys()
+            while (keys.hasNext()) details.add("排版 " + keys.next())
+        }
+        return InspectSummary(
+            format = obj.optString("format", "未知格式"),
+            name = obj.optString("name", ""),
+            colors = colors,
+            previewBase64 = obj.optString("previewBase64").takeIf { it.isNotBlank() },
+            previewMime = obj.optString("previewMime", "image/png"),
+            details = details,
+            warnings = warnings,
+        )
+    }
+
+    // ---------------------------------------------------------------- 主题编辑
+
+    fun saveEditedTheme(theme: UnifiedTheme) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { repo.update(theme) }
+            val list = withContext(Dispatchers.IO) { repo.themes() }
+            _state.update { it.copy(themes = list, message = "已保存") }
+        }
+    }
+
+    // ---------------------------------------------------------------- 高亮规则
+
+    private var highlightRuleFiles: List<Pair<String, ByteArray>> = emptyList()
+    private var highlightLayout: Pair<String, ByteArray>? = null
+
+    fun parseHighlightRules(files: List<Pair<String, ByteArray>>, layout: Pair<String, ByteArray>?) {
+        if (files.isEmpty()) {
+            toast("请选择规则文件")
+            return
+        }
+        highlightRuleFiles = files
+        highlightLayout = layout
+        viewModelScope.launch {
+            _state.update {
+                val prev = it.highlightTool
+                it.copy(
+                    busy = "正在解析规则…",
+                    highlightTool = HighlightToolState(
+                        files.map { f -> f.first }, layout?.first, emptyList(), emptyList(),
+                        groupName = prev?.groupName ?: "高亮规则", exportMode = prev?.exportMode ?: "json",
+                        enableSelected = prev?.enableSelected ?: true, syncTitleAlignment = prev?.syncTitleAlignment ?: true,
+                        parsing = true,
+                    ),
+                )
+            }
+            try {
+                val json = withContext(Dispatchers.IO) { repo.inspectHighlights(files, layout) }
+                val obj = JSONObject(json)
+                val items = ArrayList<HighlightRuleUi>()
+                obj.optJSONArray("items")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        items.add(
+                            HighlightRuleUi(
+                                key = o.optString("key"),
+                                name = o.optString("name"),
+                                pattern = o.optString("pattern"),
+                                targetScope = o.optInt("targetScope", 0),
+                                canEnable = o.optBoolean("canEnable", true),
+                                inlineFallback = o.optBoolean("inlineFallback", false),
+                                hasImage = o.optBoolean("hasImage", false),
+                                selected = o.optBoolean("canEnable", true),
+                            )
+                        )
+                    }
+                }
+                val warnings = ArrayList<String>()
+                obj.optJSONArray("warnings")?.let { arr ->
+                    for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(warnings::add)
+                }
+                _state.update {
+                    it.copy(busy = null, highlightTool = it.highlightTool?.copy(items = items, warnings = warnings, parsing = false))
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(busy = null, highlightTool = it.highlightTool?.copy(parsing = false), message = "解析失败：" + (e.message ?: "未知错误"))
+                }
+            }
+        }
+    }
+
+    fun updateHighlightTool(groupName: String? = null, exportMode: String? = null, enableSelected: Boolean? = null, syncTitleAlignment: Boolean? = null) {
+        _state.update { st ->
+            st.copy(highlightTool = st.highlightTool?.let { h ->
+                h.copy(
+                    groupName = groupName ?: h.groupName,
+                    exportMode = exportMode ?: h.exportMode,
+                    enableSelected = enableSelected ?: h.enableSelected,
+                    syncTitleAlignment = syncTitleAlignment ?: h.syncTitleAlignment,
+                )
+            })
+        }
+    }
+
+    fun toggleHighlightItem(key: String) {
+        _state.update { st ->
+            st.copy(highlightTool = st.highlightTool?.let { h ->
+                h.copy(items = h.items.map { if (it.key == key) it.copy(selected = !it.selected) else it })
+            })
+        }
+    }
+
+    fun selectAllHighlights(selected: Boolean) {
+        _state.update { st ->
+            st.copy(highlightTool = st.highlightTool?.let { h ->
+                h.copy(items = h.items.map { it.copy(selected = selected && it.canEnable) })
+            })
+        }
+    }
+
+    fun clearHighlightTool() {
+        highlightRuleFiles = emptyList()
+        highlightLayout = null
+        _state.update { it.copy(highlightTool = null, toolOutcome = null) }
+    }
+
+    fun exportHighlights() {
+        val h = _state.value.highlightTool ?: return
+        val keys = h.items.filter { it.selected }.map { it.key }
+        if (keys.isEmpty()) {
+            toast("请先勾选规则")
+            return
+        }
+        if (h.groupName.isBlank()) {
+            toast("请填写组名")
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在导出…") }
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    repo.exportHighlights(highlightRuleFiles, highlightLayout, h.exportMode, keys, h.groupName.trim(), h.enableSelected, h.syncTitleAlignment)
+                }
+                _state.update { it.copy(busy = null, toolOutcome = outcome, message = "已导出 ${outcome.files.size} 个文件") }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "导出失败：" + (e.message ?: "未知错误")) }
+            }
+        }
+    }
+
+    fun clearToolOutcome() = _state.update { it.copy(toolOutcome = null) }
+
+    // ---------------------------------------------------------------- 模板工坊
+
+    fun generateTemplateDraft(theme: UnifiedTheme) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在生成模板…", toolOutcome = null) }
+            try {
+                val draft = withContext(Dispatchers.IO) {
+                    val outcome = repo.convertHighFidelity(theme, AppKind.ARC, JsThemeEngine.Options(layoutMode = "template"))
+                    val tpl = outcome.files.firstOrNull { it.name.contains("阅读模板") || it.name.lowercase().contains("template") } ?: outcome.files.lastOrNull()
+                        ?: throw IllegalStateException("未生成模板文件")
+                    val bytes = File(tpl.path).readBytes()
+                    val d = TemplatePack.parseZip(tpl.name, bytes) ?: throw IllegalStateException("模板包内未找到 readerTemplate.json")
+                    TemplateDraftState(theme.id, theme.name, d.fileName, d.name, d.description, d.css, d.firstPageHtml, d.otherPageHtml, d.raw.toString())
+                }
+                _state.update { it.copy(busy = null, templateDraft = draft) }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "生成失败：" + (e.message ?: "未知错误")) }
+            }
+        }
+    }
+
+    fun updateTemplateDraft(name: String? = null, description: String? = null, css: String? = null, firstPageHtml: String? = null, otherPageHtml: String? = null) {
+        _state.update { st ->
+            st.copy(templateDraft = st.templateDraft?.let { d ->
+                d.copy(
+                    name = name ?: d.name,
+                    description = description ?: d.description,
+                    css = css ?: d.css,
+                    firstPageHtml = firstPageHtml ?: d.firstPageHtml,
+                    otherPageHtml = otherPageHtml ?: d.otherPageHtml,
+                )
+            })
+        }
+    }
+
+    fun saveTemplateDraft() {
+        val d = _state.value.templateDraft ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在保存模板…") }
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    val raw = JSONObject(d.rawJson)
+                    val draft = TemplatePack.Draft(
+                        fileName = d.fileName, entryName = "readerTemplate.json",
+                        name = d.name.trim().ifBlank { d.themeName }, description = d.description,
+                        css = d.css, firstPageHtml = d.firstPageHtml, otherPageHtml = d.otherPageHtml, raw = raw,
+                    )
+                    val dir = File(repo.exportsDir, "templates")
+                    dir.mkdirs()
+                    val f = File(dir, ThemeEncoder.safeName(draft.name) + "_Archive阅读模板.zip")
+                    f.writeBytes(TemplatePack.buildZip(draft))
+                    f
+                }
+                val outcome = ConversionOutcome(
+                    listOf(GeneratedFile(file.name, file.absolutePath, "application/zip", "Archive 阅读模板包")),
+                    emptyList(),
+                )
+                _state.update { it.copy(busy = null, toolOutcome = outcome, message = "模板已保存") }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "保存失败：" + (e.message ?: "未知错误")) }
+            }
+        }
+    }
+
+    fun clearTemplateDraft() = _state.update { it.copy(templateDraft = null) }
+
+    // ---------------------------------------------------------------- RED10 图片映射
+
+    fun openRedMapping(theme: UnifiedTheme) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在扫描图片…") }
+            try {
+                val scan = withContext(Dispatchers.IO) {
+                    val orig = repo.store.loadOriginalPackage(theme.id) ?: throw IllegalStateException("缺少原始包")
+                    if (!RedPrivateCodec.isPrivateRed(orig)) throw IllegalStateException("不是 RED 10 加密包")
+                    RedPrivateCodec.scanPlain(orig)
+                }
+                val imgs = scan.images.map { RedImageUi(it.index, it.width, it.height, it.format, it.bytes.size) }
+                _state.update {
+                    it.copy(
+                        busy = null,
+                        redMapping = RedMappingState(theme.id, theme.name, (theme.sourceFileName ?: "").ifBlank { "RED10.red" }, imgs),
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = e.message ?: "扫描失败") }
+            }
+        }
+    }
+
+    fun assignRedRole(role: String, index: Int) {
+        _state.update { st -> st.copy(redMapping = st.redMapping?.let { r -> r.copy(roles = r.roles + (role to index)) }) }
+    }
+
+    fun clearRedRole(role: String) {
+        _state.update { st -> st.copy(redMapping = st.redMapping?.let { r -> r.copy(roles = r.roles - role) }) }
+    }
+
+    fun closeRedMapping() = _state.update { it.copy(redMapping = null) }
+
+    fun applyRedMapping() {
+        val r = _state.value.redMapping ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = "正在生成主题…") }
+            try {
+                val newId = withContext(Dispatchers.IO) {
+                    val orig = repo.store.loadOriginalPackage(r.themeId) ?: throw IllegalStateException("缺少原始包")
+                    val nav = LinkedHashMap<String, Int?>()
+                    for (tab in listOf("home", "bookshelf", "feature", "statistics", "notes", "settings")) {
+                        for (state in listOf("normal", "selected")) {
+                            r.roles["$tab.$state"]?.let { nav["$tab.$state"] = it }
+                        }
+                    }
+                    val mapping = RedPrivateCodec.PrivateMapping(
+                        lightBackgroundIndex = r.roles["lightBg"],
+                        darkBackgroundIndex = r.roles["darkBg"],
+                        lightCardBackgroundIndex = r.roles["lightCard"],
+                        darkCardBackgroundIndex = r.roles["darkCard"],
+                        readerBackgroundIndex = r.roles["readerBg"],
+                        navbar = nav,
+                        coverIndices = r.roles["cover"]?.let { listOf(it) },
+                        splashIndex = r.roles["splash"],
+                    )
+                    val created = repo.importBytes(r.fileName, orig, privateMapping = mapping)
+                    val first = created.firstOrNull() ?: throw IllegalStateException("重建失败")
+                    repo.delete(r.themeId)
+                    first.id
+                }
+                val list = withContext(Dispatchers.IO) { repo.themes() }
+                _state.update {
+                    it.copy(busy = null, themes = list, redMapping = null, remapResultThemeId = newId, message = "已生成新主题")
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null, message = "应用失败：" + (e.message ?: "未知错误")) }
+            }
+        }
+    }
+
+    fun consumeRemapResult() = _state.update { it.copy(remapResultThemeId = null) }
 
     fun toggleFavorite(theme: UnifiedTheme) {
         viewModelScope.launch {
