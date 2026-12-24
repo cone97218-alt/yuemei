@@ -94,6 +94,15 @@ object ZipUtils {
 
     fun isImage(bytes: ByteArray): Boolean = imageExt(bytes) != ".img"
 
+    /** 是否是 SVG 矢量图（部分 MD3 / ARC 主题的底栏图标是 SVG）。 */
+    fun isSvg(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        val head = String(bytes, 0, minOf(256, bytes.size), Charsets.UTF_8).trimStart()
+        return head.startsWith("<svg", true) || (head.startsWith("<?xml", true) && String(bytes, 0, minOf(1024, bytes.size), Charsets.UTF_8).contains("<svg", true))
+    }
+
+    fun imageExtOrSvg(bytes: ByteArray): String = if (isSvg(bytes)) ".svg" else imageExt(bytes)
+
     fun looksLikeFont(bytes: ByteArray, name: String): Boolean {
         val lower = name.lowercase()
         if (lower.endsWith(".ttf") || lower.endsWith(".otf") || lower.endsWith(".ttc")) return true

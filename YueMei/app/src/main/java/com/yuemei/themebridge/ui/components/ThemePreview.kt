@@ -2,6 +2,7 @@ package com.yuemei.themebridge.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Typeface
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.caverock.androidsvg.SVG
 import com.yuemei.themebridge.format.ColorUtils
 import com.yuemei.themebridge.model.Md3UiStyle
 import com.yuemei.themebridge.model.ModeColors
@@ -67,6 +69,8 @@ import com.yuemei.themebridge.model.ReaderMode
 import com.yuemei.themebridge.model.UnifiedTheme
 import com.yuemei.themebridge.store.ThemeStore
 import java.io.File
+import java.io.FileInputStream
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -100,12 +104,7 @@ fun rememberAssetImage(store: ThemeStore, themeId: String, assetName: String?, s
             value = null
             return@produceState
         }
-        val decoded = withContext(Dispatchers.IO) {
-            runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize.coerceAtLeast(1) }
-                BitmapFactory.decodeFile(file.absolutePath, opts)
-            }.getOrNull()
-        }
+        val decoded = withContext(Dispatchers.IO) { decodeBitmapFile(file, sampleSize) }
         if (decoded != null) PreviewBitmaps.put(key, decoded)
         value = decoded?.asImageBitmap()
     }
@@ -139,6 +138,28 @@ fun rememberThemeFont(store: ThemeStore, themeId: String, fontName: String?): Fo
         }
     }
     return family
+}
+
+/** 解码主题资源图片：位图直接解码，SVG（部分主题的底栏图标）用 androidsvg 光栅化。 */
+private fun decodeBitmapFile(file: File, sampleSize: Int): Bitmap? {
+    val bitmap = runCatching {
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize.coerceAtLeast(1) }
+        BitmapFactory.decodeFile(file.absolutePath, opts)
+    }.getOrNull()
+    if (bitmap != null) return bitmap
+    return runCatching {
+        val svg = FileInputStream(file).use { SVG.getFromInputStream(it) }
+        val w = if (svg.documentWidth > 0f) svg.documentWidth else 96f
+        val h = if (svg.documentHeight > 0f) svg.documentHeight else 96f
+        val scale = (96f / maxOf(w, h)).coerceAtMost(4f)
+        val bw = (w * scale).roundToInt().coerceAtLeast(1)
+        val bh = (h * scale).roundToInt().coerceAtLeast(1)
+        svg.setDocumentWidth(bw.toFloat())
+        svg.setDocumentHeight(bh.toFloat())
+        val out = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        svg.renderToCanvas(Canvas(out))
+        out
+    }.getOrNull()
 }
 
 private val SAMPLE_TITLES = listOf("山海旧事", "长夜将明", "风从谷底来", "北岛手记", "人间草木", "归途", "夜航船", "南山南", "小镇来信")

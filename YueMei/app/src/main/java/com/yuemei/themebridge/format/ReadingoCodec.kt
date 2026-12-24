@@ -346,9 +346,10 @@ object ReadingoCodec {
                     continue
                 }
                 val bytes = resolveEntry(entries, p, baseDir) ?: continue
-                if (!ZipUtils.isImage(bytes)) continue
+                val ext = ZipUtils.imageExtOrSvg(bytes)
+                if (ext == ".img") continue
                 val key = if (selected) "$mapped.selected" else mapped
-                if (key !in nav) nav[key] = sink.save("nav_" + key.replace('.', '_'), bytes, ZipUtils.imageExt(bytes))
+                if (key !in nav) nav[key] = sink.save("nav_" + key.replace('.', '_'), bytes, ext)
             }
         }
         collectTabs(android?.obj("tabBarProfileLight") ?: meta?.obj("tabBarProfileLight") ?: meta?.obj("tabBarProfile"))

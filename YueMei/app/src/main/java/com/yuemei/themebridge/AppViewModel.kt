@@ -28,7 +28,9 @@ import com.yuemei.themebridge.format.ThemeEncoder
 import com.yuemei.themebridge.model.GeneratedFile
 import org.json.JSONObject
 import com.yuemei.themebridge.net.Downloader
+import com.yuemei.themebridge.net.drive.BaiduClient
 import com.yuemei.themebridge.net.drive.CookieVault
+import com.yuemei.themebridge.net.drive.DriveDedupe
 import com.yuemei.themebridge.net.drive.DriveHttp
 import com.yuemei.themebridge.net.drive.DriveManager
 import com.yuemei.themebridge.net.drive.DriveNode
@@ -42,6 +44,7 @@ import com.yuemei.themebridge.net.UpdateChecker
 import com.yuemei.themebridge.store.ThemeRepository
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,6 +130,7 @@ data class DriveBrowserState(
     val batchTotal: Int = 0,
     val batchDone: Int = 0,
     val batchCurrent: String? = null,
+    val dedupe: Boolean = true,
 )
 
 data class WebViewOverlayState(
@@ -164,6 +168,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // 网盘会话缓存（按链接 URL 复用 Cookie、stoken、shareid 等会话参数）
     private val driveSessions = LinkedHashMap<String, ShareContext>()
+    /** 网盘目录缓存：key = 链接 + "|" + 文件夹 key，进出文件夹时秒开并后台刷新。 */
+    private val folderCache = HashMap<String, List<DriveNode>>()
+
+    private fun folderCacheKey(link: InboxLink, key: String?): String = link.url + "|" + (key ?: "")
     private val driveFolderKeys = LinkedHashMap<String, String>()
     private val pendingSecretFiles = LinkedHashMap<String, ByteArray>()
 
@@ -357,11 +365,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         val pwd = password ?: link.password ?: ""
         val client = DriveManager.clientFor(app, link.kind)
         val session = currentShare(link, pwd)
+        val cached = folderCache[folderCacheKey(link, null)]
         _state.update {
             it.copy(
                 driveBrowser = DriveBrowserState(
                     link = link, password = pwd, title = link.title,
-                    items = emptyList(), loading = true, error = null, statusNote = null,
+                    items = cached.orEmpty(), loading = cached == null, error = null, statusNote = null,
                     loggedIn = DriveManager.isLoggedIn(app, link.kind),
                 )
             )
@@ -373,16 +382,24 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val items = withContext(Dispatchers.IO) { client.list(session, null) }
+                folderCache[folderCacheKey(link, null)] = items
                 _state.update {
-                    it.copy(
-                        driveBrowser = it.driveBrowser?.copy(
+                    val cur = it.driveBrowser
+                    if (cur == null || cur.link.url != link.url) it
+                    else it.copy(
+                        driveBrowser = cur.copy(
                             items = items, loading = false, error = null, needPassword = false,
                             statusNote = if (items.isEmpty()) "空目录" else null,
                         )
                     )
                 }
             } catch (e: Exception) {
-                handleDriveError(link, pwd, e)
+                // 有缓存时刷新失败不打断浏览
+                if (cached != null) {
+                    _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(loading = false)) }
+                } else {
+                    handleDriveError(link, pwd, e)
+                }
             }
         }
     }
@@ -393,57 +410,64 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun submitDriveBrowserPassword() {
         val db = _state.value.driveBrowser ?: return
+        folderCache.keys.removeAll { it.startsWith(db.link.url + "|") }
         openDriveBrowser(db.link, db.password)
     }
 
-    fun enterDriveFolder(node: DriveNode) {
-        val db = _state.value.driveBrowser ?: return
-        if (!node.isDir || db.loading) return
-        val key = folderKeyOf(db.link.kind, node)
+    private fun loadDriveFolder(db: DriveBrowserState, newStack: List<Pair<String, String>>, title: String) {
+        val key = newStack.last().second.ifBlank { null }
         val client = DriveManager.clientFor(app, db.link.kind) ?: return
         val session = currentShare(db.link, db.password)
+        val cacheKey = folderCacheKey(db.link, key)
+        val cached = folderCache[cacheKey]
         _state.update {
             it.copy(
                 driveBrowser = db.copy(
-                    title = node.name,
-                    folderStack = db.folderStack + (node.name to key),
-                    items = emptyList(), loading = true, error = null, statusNote = null, selectedIds = emptySet(),
+                    title = title, folderStack = newStack,
+                    items = cached.orEmpty(), loading = cached == null, error = null, statusNote = null,
+                    selectedIds = emptySet(), batchMode = if (cached == null) db.batchMode else db.batchMode,
                 )
             )
         }
         viewModelScope.launch {
             try {
                 val items = withContext(Dispatchers.IO) { client.list(session, key) }
+                folderCache[cacheKey] = items
                 _state.update {
                     val cur = it.driveBrowser
-                    if (cur == null || cur.folderStack.lastOrNull()?.second != key) it
-                    else it.copy(driveBrowser = cur.copy(items = items, loading = false, statusNote = if (items.isEmpty()) "文件夹为空" else null))
+                    if (cur == null || cur.folderStack.lastOrNull()?.second != (key ?: "")) it
+                    else it.copy(
+                        driveBrowser = cur.copy(
+                            items = items, loading = false, error = null,
+                            statusNote = if (items.isEmpty()) "文件夹为空" else null,
+                        )
+                    )
                 }
             } catch (e: Exception) {
-                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(loading = false, error = e.message)) }
+                if (cached != null) {
+                    _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(loading = false)) }
+                } else {
+                    _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(loading = false, error = e.message)) }
+                }
             }
         }
+    }
+
+    fun enterDriveFolder(node: DriveNode) {
+        val db = _state.value.driveBrowser ?: return
+        if (!node.isDir || db.loading || db.batchRunning) return
+        val key = folderKeyOf(db.link.kind, node)
+        loadDriveFolder(db, db.folderStack + (node.name to key), node.name)
     }
 
     fun goUpDriveFolder() {
         val db = _state.value.driveBrowser ?: return
         if (db.folderStack.size <= 1) {
-            openDriveBrowser(db.link, db.password)
+            loadDriveFolder(db, listOf("根目录" to ""), db.link.title)
             return
         }
         val newStack = db.folderStack.dropLast(1)
-        val key = newStack.last().second.ifBlank { null }
-        val client = DriveManager.clientFor(app, db.link.kind) ?: return
-        val session = currentShare(db.link, db.password)
-        _state.update { it.copy(driveBrowser = db.copy(title = newStack.last().first, folderStack = newStack, loading = true, items = emptyList(), selectedIds = emptySet())) }
-        viewModelScope.launch {
-            try {
-                val items = withContext(Dispatchers.IO) { client.list(session, key) }
-                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(items = items, loading = false)) }
-            } catch (e: Exception) {
-                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(loading = false, error = e.message)) }
-            }
-        }
+        loadDriveFolder(db, newStack, newStack.last().first)
     }
 
     fun closeDriveBrowser() = _state.update { it.copy(driveBrowser = null) }
@@ -560,6 +584,18 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun toggleDriveDedupe() {
+        val db = _state.value.driveBrowser ?: return
+        if (db.batchRunning) return
+        val next = !db.dedupe
+        var selected = db.selectedIds
+        if (next) {
+            val files = db.items.filter { !it.isDir && it.id in selected }
+            selected = selected - DriveDedupe.duplicateIds(files)
+        }
+        _state.update { it.copy(driveBrowser = db.copy(dedupe = next, selectedIds = selected)) }
+    }
+
     fun toggleDriveSelection(id: String) {
         val db = _state.value.driveBrowser ?: return
         if (db.batchRunning) return
@@ -570,8 +606,11 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun selectAllDriveFiles() {
         val db = _state.value.driveBrowser ?: return
         if (db.batchRunning) return
-        val files = db.items.filter { !it.isDir }.map { it.id }.toSet()
-        val next = if (db.selectedIds.containsAll(files) && files.isNotEmpty()) emptySet() else files
+        val dirs = db.items.filter { it.isDir }.map { it.id }.toSet()
+        val files = db.items.filter { !it.isDir }
+        val picked = if (db.dedupe) DriveDedupe.pickUnique(files).map { it.id }.toSet() else files.map { it.id }.toSet()
+        val all = dirs + picked
+        val next = if (db.selectedIds.containsAll(all) && all.isNotEmpty()) emptySet() else all
         _state.update { it.copy(driveBrowser = db.copy(selectedIds = next)) }
     }
 
@@ -583,74 +622,144 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun startBatchDownload() {
         val db = _state.value.driveBrowser ?: return
         if (db.batchRunning) return
-        val targets = db.items.filter { !it.isDir && it.id in db.selectedIds }
-        if (targets.isEmpty()) {
-            toast("请先勾选要下载的文件")
+        val selected = db.items.filter { it.id in db.selectedIds }
+        if (selected.isEmpty()) {
+            toast("请先勾选要下载的文件或文件夹")
             return
         }
         val client = DriveManager.clientFor(app, db.link.kind) ?: return
         val session = currentShare(db.link, db.password)
+        val kind = db.link.kind
         batchCancelled = false
         _state.update {
             it.copy(
                 driveBrowser = db.copy(
-                    batchRunning = true, batchTotal = targets.size, batchDone = 0, batchCurrent = targets.first().name,
-                    downloadProgress = 0f, error = null, statusNote = "准备批量下载 ${targets.size} 个文件",
+                    batchRunning = true, batchTotal = 0, batchDone = 0, batchCurrent = null,
+                    downloadProgress = 0f, error = null, statusNote = "正在展开文件夹…",
                 )
             )
         }
         viewModelScope.launch {
             val okNames = ArrayList<String>()
             val failed = ArrayList<String>()
-            val destDir = File(repo.inboxDir, "netdisk")
             var loginNeeded: String? = null
-            for ((index, node) in targets.withIndex()) {
-                if (batchCancelled) break
+            val destDir = File(repo.inboxDir, "netdisk")
+            try {
+                // 1) 递归展开选中的文件夹
+                val files = ArrayList<DriveNode>()
+                val queue = ArrayDeque<Pair<DriveNode, Int>>()
+                selected.filter { it.isDir }.forEach { queue.add(it to 0) }
+                selected.filter { !it.isDir }.forEach { files.add(it) }
+                var expanded = 0
+                while (queue.isNotEmpty() && !batchCancelled && files.size < 600) {
+                    val (dir, depth) = queue.removeFirst()
+                    if (depth >= 6) continue
+                    expanded++
+                    _state.update { st ->
+                        st.copy(driveBrowser = st.driveBrowser?.copy(statusNote = "正在展开文件夹（已找到 ${files.size} 个文件）：${dir.name}"))
+                    }
+                    try {
+                        val children = withContext(Dispatchers.IO) { client.list(session, folderKeyOf(kind, dir)) }
+                        for (c in children) {
+                            if (c.isDir) queue.add(c to depth + 1) else files.add(c)
+                        }
+                    } catch (e: Exception) {
+                        failed.add("${dir.name}：${e.message ?: "展开失败"}")
+                    }
+                }
+                if (files.isEmpty()) {
+                    throw IllegalStateException("没有找到可下载的文件")
+                }
+                // 2) 同主题去重（同主题不同版本/格式只下一个）
+                var deduped = 0
+                val targets: List<DriveNode> = if (db.dedupe) {
+                    val unique = DriveDedupe.pickUnique(files)
+                    deduped = files.size - unique.size
+                    unique
+                } else files
+
                 _state.update { st ->
                     st.copy(
                         driveBrowser = st.driveBrowser?.copy(
-                            batchCurrent = node.name, batchDone = index,
-                            statusNote = "正在下载 ${index + 1}/${targets.size}：${node.name}",
+                            batchTotal = targets.size, batchDone = 0,
+                            statusNote = "共 ${targets.size} 个文件" + if (deduped > 0) "（已合并 $deduped 个重复版本）" else "",
                         )
                     )
                 }
-                try {
-                    val file = withContext(Dispatchers.IO) {
-                        client.download(app, session, node, destDir) { done, total ->
-                            val pct = if (total > 0) done.toFloat() / total else 0f
-                            _state.update { st ->
-                                st.copy(
-                                    driveBrowser = st.driveBrowser?.copy(
-                                        downloadProgress = pct,
-                                        statusNote = "正在下载 ${index + 1}/${targets.size}：${node.name}（${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}）",
-                                    )
-                                )
+
+                var doneCount = 0
+                suspend fun handleDone(node: DriveNode, file: File?, err: String?) {
+                    doneCount++
+                    if (file != null) {
+                        val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                        withContext(Dispatchers.IO) {
+                            runCatching { repo.importBytes(file.name, bytes) }
+                                .onSuccess { okNames.add(file.name) }
+                                .onFailure { failed.add("${node.name}：${it.message ?: "解析失败"}") }
+                        }
+                    } else {
+                        failed.add("${node.name}：${err ?: "下载失败"}")
+                        if (err != null && (err.contains("登录") || err.contains("BDUSS"))) loginNeeded = err
+                    }
+                    _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(batchDone = doneCount, downloadProgress = 0f)) }
+                }
+
+                var startedCount = 0
+                val onStart: (DriveNode) -> Unit = { node ->
+                    startedCount++
+                    _state.update { st ->
+                        st.copy(driveBrowser = st.driveBrowser?.copy(batchCurrent = node.name, statusNote = "正在下载 $startedCount/${targets.size}：${node.name}"))
+                    }
+                }
+                val onProgress: (DriveNode, Long, Long) -> Unit = { node, done, total ->
+                    val pct = if (total > 0) done.toFloat() / total else 0f
+                    _state.update { st ->
+                        st.copy(driveBrowser = st.driveBrowser?.copy(
+                            downloadProgress = pct,
+                            statusNote = "正在下载 $startedCount/${targets.size}：${node.name}（${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}）",
+                        ))
+                    }
+                }
+
+                if (client is BaiduClient && DriveManager.isLoggedIn(app, kind)) {
+                    // 百度已登录：批量转存 + 一次取 dlink，速度更快
+                    val results = java.util.Collections.synchronizedList(ArrayList<Triple<DriveNode, File?, String?>>())
+                    client.downloadBatch(
+                        context = app, session = session, nodes = targets, destDir = destDir,
+                        isCancelled = { batchCancelled },
+                        onNodeStart = onStart,
+                        onProgress = onProgress,
+                        onNodeDone = { node, file, err -> results.add(Triple(node, file, err)) },
+                    )
+                    for ((node, file, err) in results) handleDone(node, file, err)
+                } else {
+                    for (node in targets) {
+                        if (batchCancelled) break
+                        onStart(node)
+                        try {
+                            val file = withContext(Dispatchers.IO) {
+                                client.download(app, session, node, destDir) { done, total -> onProgress(node, done, total) }
                             }
+                            handleDone(node, file, null)
+                        } catch (e: Exception) {
+                            if (e is LoginRequiredException) {
+                                loginNeeded = e.message ?: "请先登录网盘账号"
+                                break
+                            }
+                            handleDone(node, null, e.message ?: "下载失败")
                         }
                     }
-                    val bytes = withContext(Dispatchers.IO) { file.readBytes() }
-                    withContext(Dispatchers.IO) {
-                        runCatching { repo.importBytes(file.name, bytes) }
-                            .onSuccess { okNames.add(file.name) }
-                            .onFailure { failed.add("${node.name}：${it.message ?: "解析失败"}") }
-                    }
-                } catch (e: Exception) {
-                    if (e is LoginRequiredException) {
-                        loginNeeded = e.message ?: "请先登录网盘账号"
-                        break
-                    }
-                    failed.add("${node.name}：${e.message ?: "下载失败"}")
                 }
-                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(batchDone = index + 1)) }
+            } catch (e: Exception) {
+                if (loginNeeded == null) failed.add(e.message ?: "批量下载失败")
             }
             val list = withContext(Dispatchers.IO) { repo.themes() }
             val summary = buildString {
-                if (loginNeeded != null) {
-                    append(loginNeeded)
-                } else {
+                if (loginNeeded != null) append(loginNeeded)
+                else {
                     if (batchCancelled) append("已停止；")
                     append("批量下载完成：成功 ${okNames.size} 个")
-                    if (failed.isNotEmpty()) append("，失败 ${failed.size} 个（${failed.first().take(60)}）")
+                    if (failed.isNotEmpty()) append("，失败 ${failed.size} 个（${failed.first().take(70)}）")
                 }
             }
             _state.update { st ->
@@ -748,6 +857,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         CookieVault.syncFromWebView(ov.url, cs)
         CookieVault.save(app, DriveManager.vaultKey(ov.kind), cs)
         val logged = DriveManager.loggedIn(ov.kind, cs)
+        folderCache.clear()
         _state.update { it.copy(webViewOverlay = null, message = if (logged) "已登录" else "已保存登录") }
         val cur = _state.value.driveBrowser
         if (cur != null && cur.link.kind == ov.kind) {
@@ -760,6 +870,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         val cs = CookieVault.load(app, DriveManager.vaultKey(kind))
         CookieVault.syncFromWebViewAll(kind, cs)
         CookieVault.save(app, DriveManager.vaultKey(kind), cs)
+        folderCache.clear()
         _state.update { it.copy(webViewOverlay = null, message = "已登录") }
         sysToast("已登录")
         val cur = _state.value.driveBrowser

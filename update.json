@@ -1,14 +1,14 @@
 {
-  "versionCode": 25,
-  "versionName": "1.15.1",
+  "versionCode": 26,
+  "versionName": "1.16.0",
   "publishedAt": "2026-12-24",
-  "notes": "【百度登录改为 Orange 同款方案】百度登录默认打开网盘网页版 pan.baidu.com（桌面 UA），页面自带扫码/账号密码/短信登录；WebView 按 375×675 视口渲染，可拖动、双指缩放，并支持一键「定位登录区域 / 完整网页」。\n【自动切到短信/账号登录】页面加载后自动尝试点击「短信登录 / 账号登录」标签；顶部同时保留「短信验证码登录」「账号密码登录」按钮（切到手机版页面），以及「网页版登录」切回。\n【Cookie 采集对齐 Orange】登录检测与保存改为遍历该网盘全部相关域名（百度：baidu.com / passport / yun / pan / wappass）合并去重，先 flush CookieManager；登录校验规则也与 Orange 一致（BDUSS、__pus/__puus/__kps/__uid 等）。\n【其他】夸克/UC 登录同样使用桌面 UA；网页下载继续用桌面 UA 并拦截下载 App 的引导地址。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.15.1.apk",
+  "notes": "【修复百度转存报「文件已存在」】创建 /阅美临时下载 时若目录已存在（errno -8 / 2 或提示已存在，或列目录能成功）直接视为就绪继续转存，不再中断；同时修复随后 fallback 报「直链未返回 sign」的问题。\n【百度列表提速】已登录时优先走 share/list（更稳更快），未登录才走微信通道；缩短列表/分享页超时。\n【文件夹秒开】网盘目录加入内存缓存：进入/返回已看过的文件夹立即显示，同时后台刷新。\n【批量下载升级】支持勾选文件夹并自动递归展开子文件夹；新增「去重」开关（默认开）：同一主题的不同版本/格式（如 Readingo、Readingo Go、Reeden、MD3、v1.2/v1.3）自动合并只下载版本更高/更大的一个，并提示合并了多少个。\n【百度批量加速】已登录时一次转存整批文件（每批 30 个）、一次 filemetas 取全部直链再逐个下载，失败自动退回单文件流程。\n【预览底栏图标修复】支持 SVG 矢量底栏图标（之前部分主题的图标是 SVG，预览无法解码所以显示默认图标，实际 MD3 能显示）；MD3 / ARC / Readingo / Reeden 解析均保留 SVG 图标并在预览中渲染。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.15.1.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.15.1.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.15.1.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.15.1/yuemei-1.15.1.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.16.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.16.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.16.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.16.0/yuemei-1.16.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

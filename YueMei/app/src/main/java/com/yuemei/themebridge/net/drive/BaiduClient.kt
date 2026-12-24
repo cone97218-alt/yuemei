@@ -109,7 +109,7 @@ class BaiduClient(private val appContext: Context) : DriveClient {
         val resp = DriveHttp.request(
             url,
             headers = mapOf("Referer" to "https://pan.baidu.com/"),
-            cookies = s.cookies,
+            cookies = s.cookies, timeoutMs = 12000,
         )
         if (resp.code != 200) throw IllegalStateException("百度分享页请求失败（HTTP ${resp.code}）")
         val html = resp.text
@@ -141,59 +141,74 @@ class BaiduClient(private val appContext: Context) : DriveClient {
         s.ctx["surl"] = shortUrlOf(s.link.url)
         val pwd = s.password
         if (pwd.isNotBlank()) {
-            // 先访问分享页触发 Set-Cookie / 自动带 pwd，再显式 verify 确保 BDCLND
             ensureMeta(s)
             if (s.cookies.get("BDCLND").isNullOrBlank()) ensureVerified(s)
         } else {
             ensureMeta(s)
         }
-        // 若页面仍要求提取码
         val surl = s.ctx["surl"]!!
         val shareid = s.ctx["shareid"]
         val uk = s.ctx["uk"]
-        val bdstoken = bdstoken(s)
+        val bdstoken = ensureBdstoken(s)
         val sekey = s.cookies.get("BDCLND") ?: s.ctx["sekey"] ?: ""
+        val logged = !s.cookies.get("BDUSS").isNullOrBlank()
+        var lastErrno = -999
+        var lastMsg = ""
 
-        // 1) wxlist：微信分享通道，对部分分享无需登录即可列出目录
-        val wxBase = "https://pan.baidu.com/share/wxlist?channel=weixin&version=2.2.2&clienttype=25&web=1&order=name&desc=0&page=1&num=100"
-        val wxUrl = StringBuilder(wxBase)
-            .append("&shorturl=$surl")
-        if (!shareid.isNullOrBlank()) wxUrl.append("&shareid=$shareid")
-        if (!uk.isNullOrBlank()) wxUrl.append("&uk=$uk")
-        if (sekey.isNotBlank()) wxUrl.append("&sekey=" + URLEncoder.encode(URLDecoder.decode(sekey, "UTF-8"), "UTF-8"))
-        if (parentKey.isNullOrBlank()) wxUrl.append("&root=1") else wxUrl.append("&dir=" + URLEncoder.encode(parentKey, "UTF-8"))
-
-        val wxResp = DriveHttp.request(wxUrl.toString(), headers = mapOf("Referer" to "https://pan.baidu.com/s/1$surl", "User-Agent" to "MicroMessenger/8.0.49"), cookies = s.cookies)
-        val wxNodes = parseListJson(wxResp.text)
-        if (wxNodes != null) return wxNodes
-        val wxErr = runCatching { JSONObject(wxResp.text).optInt("errno", -1) }.getOrDefault(-1)
-        if (wxErr == -9 || wxErr == -12 || wxErr == -20 || wxErr == 105) {
-            if (s.password.isBlank()) throw PasswordRequiredException("请输入百度网盘提取码")
-            if (s.cookies.get("BDCLND").isNullOrBlank()) ensureVerified(s)
+        suspend fun tryShareList(): List<DriveNode>? {
+            if (shareid.isNullOrBlank() || uk.isNullOrBlank()) return null
+            val dirPart = if (parentKey.isNullOrBlank()) "&root=1" else "&root=0&dir=" + URLEncoder.encode(parentKey, "UTF-8")
+            val listUrl = "https://pan.baidu.com/share/list?channel=chunlei&clienttype=0&app_id=250528&web=1&order=name&desc=0&showempty=0&page=1&num=100" +
+                "&shareid=$shareid&uk=$uk&shorturl=$surl" + dirPart +
+                "&bdstoken=$bdstoken" + (if (sekey.isNotBlank()) "&sekey=" + URLEncoder.encode(sekey, "UTF-8") else "")
+            val resp = DriveHttp.request(
+                listUrl,
+                headers = mapOf("Referer" to "https://pan.baidu.com/s/1$surl", "X-Requested-With" to "XMLHttpRequest"),
+                cookies = s.cookies, timeoutMs = 12000,
+            )
+            parseListJson(resp.text)?.let { return it }
+            val obj = runCatching { JSONObject(resp.text) }.getOrNull()
+            lastErrno = obj?.optInt("errno", -999) ?: -999
+            lastMsg = obj?.optString("show_msg")?.ifBlank { obj.optString("errmsg") }.orEmpty()
+            return null
         }
 
-        // 2) share/list
-        if (shareid.isNullOrBlank() || uk.isNullOrBlank()) {
-            throw LoginRequiredException(s.link.url, "未能在分享页拿到 shareid/uk，可能需要登录百度网盘。请登录或改用内置网页下载")
+        suspend fun tryWxList(): List<DriveNode>? {
+            val wxBase = "https://pan.baidu.com/share/wxlist?channel=weixin&version=2.2.2&clienttype=25&web=1&order=name&desc=0&page=1&num=100"
+            val wxUrl = StringBuilder(wxBase).append("&shorturl=$surl")
+            if (!shareid.isNullOrBlank()) wxUrl.append("&shareid=$shareid")
+            if (!uk.isNullOrBlank()) wxUrl.append("&uk=$uk")
+            if (sekey.isNotBlank()) wxUrl.append("&sekey=" + URLEncoder.encode(URLDecoder.decode(sekey, "UTF-8"), "UTF-8"))
+            if (parentKey.isNullOrBlank()) wxUrl.append("&root=1") else wxUrl.append("&dir=" + URLEncoder.encode(parentKey, "UTF-8"))
+            val wxResp = DriveHttp.request(
+                wxUrl.toString(),
+                headers = mapOf("Referer" to "https://pan.baidu.com/s/1$surl", "User-Agent" to "MicroMessenger/8.0.49"),
+                cookies = s.cookies, timeoutMs = 12000,
+            )
+            parseListJson(wxResp.text)?.let { return it }
+            val err = runCatching { JSONObject(wxResp.text).optInt("errno", -1) }.getOrDefault(-1)
+            if (lastErrno == -999) lastErrno = err
+            return null
         }
-        val dirPart = if (parentKey.isNullOrBlank()) "&root=1" else "&root=0&dir=" + URLEncoder.encode(parentKey, "UTF-8")
-        val listUrl = "https://pan.baidu.com/share/list?channel=chunlei&clienttype=0&app_id=250528&web=1&order=name&desc=0&showempty=0&page=1&num=100" +
-            "&shareid=$shareid&uk=$uk&shorturl=$surl" + dirPart +
-            "&bdstoken=$bdstoken" + (if (sekey.isNotBlank()) "&sekey=" + URLEncoder.encode(sekey, "UTF-8") else "")
-        val resp = DriveHttp.request(listUrl, headers = mapOf("Referer" to "https://pan.baidu.com/s/1$surl", "X-Requested-With" to "XMLHttpRequest"), cookies = s.cookies)
-        val nodes = parseListJson(resp.text)
-        if (nodes != null) return nodes
-        val obj = runCatching { JSONObject(resp.text) }.getOrNull()
-        val errno = obj?.optInt("errno", -999) ?: -999
-        if (errno == -9 || errno == -12 || errno == -20) {
+
+        // 已登录：share/list 更稳更快；未登录：先试微信通道
+        if (logged) {
+            tryShareList()?.let { return it }
+            tryWxList()?.let { return it }
+        } else {
+            tryWxList()?.let { return it }
+            tryShareList()?.let { return it }
+        }
+
+        if (lastErrno == -9 || lastErrno == -12 || lastErrno == -20 || lastErrno == 105) {
             if (s.password.isBlank()) throw PasswordRequiredException("请输入百度网盘提取码")
+            if (logged) throw LoginRequiredException(s.link.url, "百度登录态已失效或分享受限（errno=$lastErrno），请重新登录百度账号")
             throw WebViewTakeoverException(s.link.url, "百度提取码校验已失效或需要安全验证，请在网页内完成验证", true)
         }
-        if (errno == -6 || errno == -1) {
-            throw LoginRequiredException(s.link.url, "百度网盘需要登录 Cookie（errno=$errno）。请点「登录网盘」扫码/账号登录，或改用内置网页下载")
+        if (lastErrno == -6 || lastErrno == -1) {
+            throw LoginRequiredException(s.link.url, "百度网盘需要登录 Cookie（errno=$lastErrno）。请点「登录」用手机号收验证码登录后重试")
         }
-        val msg = obj?.optString("show_msg")?.ifBlank { obj.optString("errmsg") }.orEmpty()
-        throw IllegalStateException("百度网盘目录加载失败（errno=$errno $msg）")
+        throw IllegalStateException("百度网盘目录加载失败（errno=$lastErrno $lastMsg）".trim())
     }
 
     private fun parseListJson(text: String): List<DriveNode>? {
@@ -416,16 +431,35 @@ class BaiduClient(private val appContext: Context) : DriveClient {
         )
         val obj = runCatching { JSONObject(resp.text) }.getOrNull()
         val errno = obj?.optInt("errno", -1) ?: -1
-        // errno=-8 表示目录已存在
-        if (errno == 0 || errno == -8) {
+        val msg = obj?.optString("show_msg")?.ifBlank { obj.optString("errmsg") }.orEmpty()
+        // 目录已存在时不同接口版本会返回 -8 / 2 / 或提示“文件已存在”，都视为就绪
+        if (errno == 0 || errno == -8 || errno == 2 || msg.contains("已存在") || msg.contains("存在")) {
             s.ctx["ownDirReady"] = dir
-        } else {
-            val msg = obj?.optString("show_msg")?.ifBlank { obj.optString("errmsg") }.orEmpty()
-            throw IllegalStateException("创建临时目录失败 errno=$errno $msg".trim())
+            return
         }
+        // 再直接列一次目录确认是否其实已存在
+        val listed = runCatching { listOwnDir(s, dir) }.getOrNull()
+        if (listed != null) {
+            s.ctx["ownDirReady"] = dir
+            return
+        }
+        throw IllegalStateException("创建临时目录失败 errno=$errno $msg".trim())
     }
 
-    private suspend fun transferToOwnDisk(s: ShareContext, fsIds: List<String>): Pair<String, String> {
+    private suspend fun listOwnDir(s: ShareContext, dir: String): JSONArray? {
+        val listResp = DriveHttp.request(
+            "https://pan.baidu.com/api/list?dir=" + URLEncoder.encode(dir, "UTF-8") +
+                "&order=time&desc=1&num=100&channel=chunlei&web=1&app_id=250528&clienttype=0",
+            headers = mapOf("Referer" to "https://pan.baidu.com/disk/main", "X-Requested-With" to "XMLHttpRequest"),
+            cookies = s.cookies, timeoutMs = 15000,
+        )
+        val obj = runCatching { JSONObject(listResp.text) }.getOrNull() ?: return null
+        if (obj.optInt("errno", -1) != 0) return null
+        return obj.optJSONArray("list")
+    }
+
+    /** 批量转存：返回 原 fs_id -> 转存后的路径。 */
+    private suspend fun transferBatch(s: ShareContext, fsIds: List<String>): Map<String, String> {
         val tmpDir = "/阅美临时下载"
         ensureOwnDir(s, tmpDir)
         val token = ensureBdstoken(s)
@@ -437,7 +471,7 @@ class BaiduClient(private val appContext: Context) : DriveClient {
             url, method = "POST",
             body = DriveHttp.formBody(mapOf("fsidlist" to JSONArray(fsIds).toString(), "path" to tmpDir)),
             headers = mapOf("Origin" to "https://pan.baidu.com", "Referer" to s.link.url, "X-Requested-With" to "XMLHttpRequest"),
-            cookies = s.cookies, timeoutMs = 20000,
+            cookies = s.cookies, timeoutMs = 25000,
         )
         val obj = JSONObject(resp.text)
         val errno = obj.optInt("errno", -999)
@@ -450,26 +484,52 @@ class BaiduClient(private val appContext: Context) : DriveClient {
                 else -> throw IllegalStateException("转存失败 errno=$errno $msg".trim())
             }
         }
-        // 响应里的 extra.list[0].to 就是转存后的路径
-        val toPath = obj.optJSONObject("extra")?.optJSONArray("list")?.optJSONObject(0)?.optString("to").orEmpty()
-        // 列临时目录拿到 fs_id 与 path
-        val listResp = DriveHttp.request(
-            "https://pan.baidu.com/api/list?dir=" + URLEncoder.encode(tmpDir, "UTF-8") +
-                "&order=time&desc=1&num=100&channel=chunlei&web=1&app_id=250528&clienttype=0",
+        val out = LinkedHashMap<String, String>()
+        val list = obj.optJSONObject("extra")?.optJSONArray("list")
+        if (list != null) {
+            for (i in 0 until list.length()) {
+                val o = list.optJSONObject(i) ?: continue
+                val from = o.optString("from").ifBlank { o.optString("fs_id") }
+                val to = o.optString("to").ifBlank { o.optString("path") }
+                if (from.isNotBlank() && to.isNotBlank()) out[from] = to
+            }
+        }
+        if (out.isEmpty()) throw IllegalStateException("转存响应缺少文件列表")
+        return out
+    }
+
+    /** 一次请求批量取 dlink：fs_id -> dlink。 */
+    private suspend fun fetchFileMetas(s: ShareContext, fsIds: List<String>): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        if (fsIds.isEmpty()) return out
+        val resp = DriveHttp.request(
+            "https://pan.baidu.com/api/filemetas?dlink=1&fsids=" + URLEncoder.encode(JSONArray(fsIds).toString(), "UTF-8") +
+                "&channel=chunlei&web=1&app_id=250528&clienttype=0",
             headers = mapOf("Referer" to "https://pan.baidu.com/disk/main", "X-Requested-With" to "XMLHttpRequest"),
             cookies = s.cookies, timeoutMs = 15000,
         )
-        val arr = JSONObject(listResp.text).optJSONArray("list") ?: throw IllegalStateException("未能定位临时转存文件")
-        var targetPath = ""
+        val info = runCatching { JSONObject(resp.text).optJSONArray("info") }.getOrNull() ?: return out
+        for (i in 0 until info.length()) {
+            val o = info.optJSONObject(i) ?: continue
+            val id = o.optString("fs_id")
+            val dlink = o.optString("dlink")
+            if (id.isNotBlank() && dlink.isNotBlank()) out[id] = dlink.replace("\\/", "/")
+        }
+        return out
+    }
+
+    private suspend fun transferToOwnDisk(s: ShareContext, fsIds: List<String>): Pair<String, String> {
+        val map = transferBatch(s, fsIds)
+        val toPath = map[fsIds.first()] ?: map.values.firstOrNull() ?: throw IllegalStateException("转存后未返回路径")
+        val arr = listOwnDir(s, "/阅美临时下载") ?: throw IllegalStateException("未能定位临时转存文件")
+        var targetPath = toPath
         var newFsId = ""
-        if (toPath.isNotBlank()) {
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                if (o.optString("path") == toPath) {
-                    targetPath = toPath
-                    newFsId = o.optString("fs_id")
-                    break
-                }
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("path") == toPath) {
+                targetPath = toPath
+                newFsId = o.optString("fs_id")
+                break
             }
         }
         if (newFsId.isBlank()) {
@@ -479,6 +539,98 @@ class BaiduClient(private val appContext: Context) : DriveClient {
         }
         if (newFsId.isBlank() || targetPath.isBlank()) throw IllegalStateException("转存后未找到文件")
         return newFsId to targetPath
+    }
+
+    /** 批量下载（已登录时一次转存全部、一次取 dlink，再逐个下载，速度更快；失败自动退回单个下载）。 */
+    suspend fun downloadBatch(
+        context: Context,
+        session: ShareContext,
+        nodes: List<DriveNode>,
+        destDir: File,
+        isCancelled: () -> Boolean,
+        onNodeStart: (DriveNode) -> Unit,
+        onProgress: (DriveNode, Long, Long) -> Unit,
+        onNodeDone: (DriveNode, File?, String?) -> Unit,
+    ) {
+        val s = session
+        ensureMeta(s)
+        val hasBduss = !s.cookies.get("BDUSS").isNullOrBlank()
+        if (!hasBduss) {
+            for (n in nodes) {
+                if (isCancelled()) return
+                onNodeStart(n)
+                try {
+                    val f = download(context, s, n, destDir) { d, t -> onProgress(n, d, t) }
+                    onNodeDone(n, f, null)
+                } catch (e: Exception) {
+                    onNodeDone(n, null, e.message ?: "下载失败")
+                }
+            }
+            return
+        }
+        for (chunk in nodes.chunked(30)) {
+            if (isCancelled()) return
+            val tempPaths = ArrayList<String>()
+            try {
+                val transferred = transferBatch(s, chunk.map { it.id })
+                tempPaths.addAll(transferred.values)
+                val arr = listOwnDir(s, "/阅美临时下载") ?: throw IllegalStateException("未能定位临时转存文件")
+                val pathToFsid = HashMap<String, String>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val p = o.optString("path")
+                    val id = o.optString("fs_id")
+                    if (p.isNotBlank() && id.isNotBlank()) pathToFsid[p] = id
+                }
+                val nodeFsid = HashMap<String, String>()
+                for (n in chunk) {
+                    val toPath = transferred[n.id]
+                    val id = toPath?.let { pathToFsid[it] }
+                    if (id != null) nodeFsid[n.id] = id
+                }
+                val dlinks = fetchFileMetas(s, nodeFsid.values.toList())
+                val fsidToPath = HashMap<String, String>()
+                for ((p, id) in pathToFsid) fsidToPath[id] = p
+                for (n in chunk) {
+                    if (isCancelled()) break
+                    onNodeStart(n)
+                    try {
+                        val newId = nodeFsid[n.id] ?: throw IllegalStateException("转存后未找到文件")
+                        val newPath = fsidToPath[newId] ?: transferred[n.id] ?: throw IllegalStateException("转存后未找到路径")
+                        val cands = ArrayList<DriveHttp.Candidate>()
+                        dlinks[newId]?.let { dl ->
+                            val u = ensureHttps(dl)
+                            cands.add(DriveHttp.Candidate(u, PCS_UA, "https://pan.baidu.com/"))
+                            cands.add(DriveHttp.Candidate(u, BROWSER_UA, "https://pan.baidu.com/"))
+                        }
+                        val encodedPath = URLEncoder.encode(newPath, "UTF-8").replace("+", "%20")
+                        val directPcs = "https://d.pcs.baidu.com/rest/2.0/pcs/file?method=download&app_id=250528&path=$encodedPath"
+                        cands.add(DriveHttp.Candidate(directPcs, PCS_UA, "https://pan.baidu.com/"))
+                        cands.add(DriveHttp.Candidate(directPcs, BROWSER_UA, "https://pan.baidu.com/"))
+                        val file = DriveHttp.downloadCandidates(cands, destDir, s.cookies, n.name) { d, t -> onProgress(n, d, t) }
+                        onNodeDone(n, file, null)
+                    } catch (e: Exception) {
+                        onNodeDone(n, null, e.message ?: "下载失败")
+                    }
+                }
+            } catch (e: Exception) {
+                // 整批转存失败：逐个走单文件下载（内部自带转存与错误处理）
+                for (n in chunk) {
+                    if (isCancelled()) break
+                    onNodeStart(n)
+                    try {
+                        val f = download(context, s, n, destDir) { d, t -> onProgress(n, d, t) }
+                        onNodeDone(n, f, null)
+                    } catch (ex: Exception) {
+                        onNodeDone(n, null, ex.message ?: "下载失败")
+                    }
+                }
+            } finally {
+                if (tempPaths.isNotEmpty()) {
+                    Thread { runCatching { deleteOwnFiles(s, tempPaths) } }.start()
+                }
+            }
+        }
     }
 
     private fun deleteOwnFiles(s: ShareContext, paths: List<String>) {

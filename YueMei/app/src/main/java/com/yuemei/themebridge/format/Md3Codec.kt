@@ -201,8 +201,8 @@ object Md3Codec {
                 key == "container.item.dark" || key == "itemBackgroundImageDark" ->
                     bookInfoDark = sink.save("bookInfoDark", bytes, ZipUtils.imageExt(bytes))
                 key == "font.app" || key == "appFontPath" -> font = sink.save("font", bytes, ".ttf")
-                key in NAV_KEYS -> nav[NAV_KEYS.getValue(key)] = sink.save("nav_" + NAV_KEYS.getValue(key).replace('.', '_'), bytes, ZipUtils.imageExt(bytes))
-                key in LEGACY_NAV_KEYS -> nav[LEGACY_NAV_KEYS.getValue(key)] = sink.save("nav_" + LEGACY_NAV_KEYS.getValue(key).replace('.', '_'), bytes, ZipUtils.imageExt(bytes))
+                key in NAV_KEYS -> nav[NAV_KEYS.getValue(key)] = sink.save("nav_" + NAV_KEYS.getValue(key).replace('.', '_'), bytes, ZipUtils.imageExtOrSvg(bytes))
+                key in LEGACY_NAV_KEYS -> nav[LEGACY_NAV_KEYS.getValue(key)] = sink.save("nav_" + LEGACY_NAV_KEYS.getValue(key).replace('.', '_'), bytes, ZipUtils.imageExtOrSvg(bytes))
                 key.startsWith("coverDefaultImageDark") -> coverDark.add(sink.save("coverDark_${coverDark.size}", bytes, ZipUtils.imageExt(bytes)))
                 key.startsWith("coverDefaultImage") -> coverLight.add(sink.save("coverLight_${coverLight.size}", bytes, ZipUtils.imageExt(bytes)))
                 else -> notes.add("未识别的主题资源：$key")

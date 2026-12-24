@@ -309,8 +309,7 @@ object ArcCodec {
                 val found = navOrder.firstNotNullOfOrNull { findNavBytes(it, "${arcName}_$state") }
                 val bytes = found?.first ?: continue
                 val srcPath = found.second
-                val ext = ZipUtils.imageExt(bytes)
-                if (ext == ".img" && srcPath.endsWith(".svg", true)) continue
+                val ext = ZipUtils.imageExtOrSvg(bytes)
                 if (ext == ".img") continue
                 val key = if (state == "selected") "$md3Name.selected" else md3Name
                 if (!nav.containsKey(key)) nav[key] = sink.save("nav_" + key.replace('.', '_'), bytes, ext)

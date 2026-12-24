@@ -418,12 +418,9 @@ object ReedenCodec {
                     val (_, bytes) = found
                     val key = if (state == "selected") "$mapped.selected" else mapped
                     if (key in nav) continue
-                    if (bytes.size >= 5 && String(bytes, 0, minOf(128, bytes.size), Charsets.UTF_8).contains("<svg", ignoreCase = true)) {
-                        svgSkipped++
-                        continue
-                    }
-                    if (!ZipUtils.isImage(bytes)) continue
-                    nav[key] = sink.save("nav_" + key.replace('.', '_'), bytes, ZipUtils.imageExt(bytes))
+                    val ext = ZipUtils.imageExtOrSvg(bytes)
+                    if (ext == ".img") continue
+                    nav[key] = sink.save("nav_" + key.replace('.', '_'), bytes, ext)
                 }
             }
         }

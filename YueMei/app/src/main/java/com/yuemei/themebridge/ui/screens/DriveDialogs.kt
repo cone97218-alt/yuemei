@@ -68,6 +68,7 @@ import com.yuemei.themebridge.UiState
 import com.yuemei.themebridge.model.LinkKind
 import com.yuemei.themebridge.net.drive.BROWSER_UA
 import com.yuemei.themebridge.net.drive.CookieVault
+import com.yuemei.themebridge.net.drive.DriveDedupe
 import com.yuemei.themebridge.net.drive.DriveManager
 import com.yuemei.themebridge.net.drive.DriveNode
 import com.yuemei.themebridge.ui.components.Caption
@@ -124,7 +125,7 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                         Text(db.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Caption(db.folderStack.joinToString(" / ") { it.first })
                     }
-                    if (db.items.any { !it.isDir } && !db.batchRunning) {
+                    if (db.items.isNotEmpty() && !db.batchRunning) {
                         TextButton(onClick = { vm.toggleDriveBatchMode() }) {
                             Text(if (db.batchMode) "完成" else "批量", fontSize = 12.sp)
                         }
@@ -215,9 +216,9 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                             selected = node.id in db.selectedIds,
                             onClick = {
                                 when {
-                                    db.batchMode && !node.isDir -> vm.toggleDriveSelection(node.id)
+                                    db.batchMode -> vm.toggleDriveSelection(node.id)
                                     node.isDir -> vm.enterDriveFolder(node)
-                                    !db.batchMode -> vm.downloadDriveNode(node)
+                                    else -> vm.downloadDriveNode(node)
                                 }
                             },
                         )
@@ -225,21 +226,33 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                 }
 
                 if (db.batchMode && !db.batchRunning) {
-                    val fileCount = db.items.count { !it.isDir }
-                    val allSelected = fileCount > 0 && db.items.filter { !it.isDir }.all { it.id in db.selectedIds }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GhostButton(
-                            text = if (allSelected) "取消全选" else "全选 ($fileCount)",
-                            onClick = { vm.selectAllDriveFiles() },
-                            modifier = Modifier.weight(1f),
-                            height = 40.dp,
-                        )
+                    val files = db.items.filter { !it.isDir }
+                    val allSelected = db.items.isNotEmpty() && db.items.all { it.id in db.selectedIds }
+                    val dupCount = if (db.dedupe) DriveDedupe.duplicateIds(files).size else 0
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            GhostButton(
+                                text = if (allSelected) "取消全选" else "全选",
+                                onClick = { vm.selectAllDriveFiles() },
+                                modifier = Modifier.weight(1f),
+                                height = 38.dp,
+                            )
+                            GhostButton(
+                                text = if (db.dedupe) "去重：开" else "去重：关",
+                                onClick = { vm.toggleDriveDedupe() },
+                                modifier = Modifier.weight(1f),
+                                height = 38.dp,
+                            )
+                        }
+                        if (db.dedupe && dupCount > 0) {
+                            Caption("已自动合并 $dupCount 个同主题不同版本/格式文件")
+                        }
                         PrimaryButton(
                             text = "下载所选 (${db.selectedIds.size})",
                             onClick = { vm.startBatchDownload() },
                             enabled = db.selectedIds.isNotEmpty(),
-                            modifier = Modifier.weight(1.6f),
-                            height = 40.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 42.dp,
                         )
                     }
                 }
@@ -266,7 +279,7 @@ private fun DriveNodeRow(
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (batchMode && !node.isDir) {
+                if (batchMode) {
                     Box(
                         Modifier.size(20.dp).clip(CircleShape)
                             .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer),

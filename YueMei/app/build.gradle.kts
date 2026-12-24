@@ -13,8 +13,8 @@ android {
         applicationId = "com.yuemei.themebridge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.15.1"
+        versionCode = 26
+        versionName = "1.16.0"
     }
 
     buildTypes {
@@ -53,6 +53,7 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("com.caverock:androidsvg-aar:1.4")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
