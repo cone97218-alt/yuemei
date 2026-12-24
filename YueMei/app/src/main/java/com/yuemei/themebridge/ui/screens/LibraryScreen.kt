@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -103,6 +105,16 @@ fun LibraryScreen(
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    // 导入入口：点加号进入导入页
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                        IconButton(onClick = onGoImport, modifier = Modifier.size(44.dp)) {
+                            Icon(
+                                Icons.Default.Add, contentDescription = "导入",
+                                tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
                     // 检查更新：有新版本时图标右上角出现红点
                     Surface(
                         shape = CircleShape,

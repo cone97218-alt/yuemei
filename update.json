@@ -1,14 +1,14 @@
 {
-  "versionCode": 13,
-  "versionName": "1.8.0",
+  "versionCode": 14,
+  "versionName": "1.9.0",
   "publishedAt": "2026-12-24",
-  "notes": "【高精度转换高级选项】主题详情可直接选择目标格式（MD3/ARC/Reeden/Readingo）；转 ARC 支持「排版 / 模板」与模板配色（自动/浅/深）、自定义进度条 SVG；可开关保留高亮与导出字体，并新增「检查」查看格式、配色摘要与背景预览。\n【RED10 图片映射】无 redKey 重建的 RED 10 主题支持在主题详情打开「图片映射」，为日/夜背景、卡片、阅读背景、封面、启动图与 6 个底栏槽位手动指定图片后重新生成主题。\n【工具页】新增底部「工具」：高亮规则可批量解析 Reeden 主题/规则 JSON，勾选后导出 MD3 规则组、文本、MD3 含排版包或 Archive 高亮包；模板工坊可基于主题生成 Archive 阅读模板，并在线编辑名称、描述、CSS 与页面 HTML 后重新打包导出。\n【主题编辑器】主题详情右上角进入编辑：日/夜配色、阅读底色/文字/字号/行距/段距/边距/字距/标题/下划线/透明度，以及卡片圆角、背景模糊、描边，全部实时预览并保存回主题库。\n【修复与优化】旧版 ARC theme.json 主题包直接高精度转换时自动转为 appearance_kit + 排版包再交给引擎；界面文案整体精简，操作更直接。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.8.0.apk",
+  "notes": "【修复应用内更新安装】下载改为先写 update.part 并校验 Content-Length 与写入字节数一致，再用系统解析校验「是阅美 APK 且版本更高」后才落到正式文件名；安装改为系统 PackageInstaller 会话（系统自己读取安装包，不依赖 content:// 授权），失败才退回 FileProvider 方式。\n【更新失败可诊断】安装结果会回传并显示具体原因（系统拦截 / 签名冲突 / 安装包损坏 / 存储不足等）；新增「另存到下载目录」，可到「下载/阅美」用文件管理器手动安装；下载界面显示的体积改由状态记录，不再重新读文件。\n【界面精简】去掉底部「导入」标签页：主题库右上角新增圆形「+」按钮，点击进入导入页（带返回）；底部导航精简为「主题库 / 工具」两个入口。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.9.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.8.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.8.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.8.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.8.0/yuemei-1.8.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.9.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.9.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.9.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.9.0/yuemei-1.9.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

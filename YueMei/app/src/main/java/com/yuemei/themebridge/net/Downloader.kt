@@ -12,23 +12,16 @@ object Downloader {
     private const val UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 
-    /**
-     * 下载到 [destDir]。
-     * @param onProgress 已下载字节数与总字节数（总长度未知时为 -1），在 IO 线程回调
-     */
-    fun download(
-        url: String,
-        destDir: File,
-        onProgress: ((Long, Long) -> Unit)? = null,
-    ): File {
-        destDir.mkdirs()
+    private class Conn(val conn: HttpURLConnection, val url: URL)
+
+    /** 跟随重定向拿到 200 响应。 */
+    private fun open(url: String): Conn {
         var current = URL(url)
         var redirects = 0
-        var conn: HttpURLConnection? = null
         while (true) {
-            conn = (current.openConnection() as HttpURLConnection).apply {
+            val conn = (current.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
-                readTimeout = 60000
+                readTimeout = 30000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "*/*")
@@ -50,42 +43,85 @@ object Downloader {
                 conn.disconnect()
                 throw IllegalStateException("服务器返回 HTTP $code")
             }
-            break
+            return Conn(conn, current)
         }
-        val c = conn ?: throw IllegalStateException("下载失败")
-        val contentType = c.contentType.orEmpty()
-        val disposition = c.getHeaderField("Content-Disposition").orEmpty()
-        val fileName = fileNameFrom(disposition, current.path, contentType)
-        val total = c.contentLengthLong
-        val out = File(destDir, fileName)
+    }
+
+    /**
+     * 下载到 [destDir]，文件名取自响应头或 URL。
+     * @param onProgress 已下载字节数与总字节数（总长度未知时为 -1），在 IO 线程回调
+     */
+    fun download(
+        url: String,
+        destDir: File,
+        onProgress: ((Long, Long) -> Unit)? = null,
+    ): File {
+        destDir.mkdirs()
+        val c = open(url)
         try {
-            c.inputStream.use { input ->
-                FileOutputStream(out).use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    var done = 0L
-                    var lastReport = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        done += n
-                        if (done > MAX_BYTES) throw IllegalStateException("文件超过 128MB，已停止下载")
-                        output.write(buf, 0, n)
-                        if (onProgress != null && done - lastReport >= 96 * 1024) {
-                            lastReport = done
-                            onProgress(done, total)
-                        }
-                    }
-                    onProgress?.invoke(done, total)
-                }
+            val disposition = c.conn.getHeaderField("Content-Disposition").orEmpty()
+            val fileName = fileNameFrom(disposition, c.url.path, c.conn.contentType.orEmpty())
+            val out = File(destDir, fileName)
+            val bytes = writeBody(c.conn, out, onProgress)
+            if (bytes <= 0L) {
+                out.delete()
+                throw IllegalStateException("下载到的文件是空的")
             }
+            return out
         } finally {
-            c.disconnect()
+            c.conn.disconnect()
         }
-        if (out.length() == 0L) {
-            out.delete()
-            throw IllegalStateException("下载到的文件是空的")
+    }
+
+    /**
+     * 下载到指定文件 [dest]（覆盖写）。返回写入字节数；
+     * 服务器声明了 Content-Length 但实际字节数对不上时直接抛异常，避免留下半截文件被当成完整包。
+     */
+    fun downloadTo(
+        url: String,
+        dest: File,
+        onProgress: ((Long, Long) -> Unit)? = null,
+    ): Long {
+        val c = open(url)
+        try {
+            dest.parentFile?.mkdirs()
+            val bytes = writeBody(c.conn, dest, onProgress)
+            if (bytes <= 0L) {
+                dest.delete()
+                throw IllegalStateException("下载到的文件是空的")
+            }
+            return bytes
+        } finally {
+            c.conn.disconnect()
         }
-        return out
+    }
+
+    private fun writeBody(conn: HttpURLConnection, out: File, onProgress: ((Long, Long) -> Unit)?): Long {
+        val total = conn.contentLengthLong
+        var done = 0L
+        FileOutputStream(out).use { output ->
+            conn.inputStream.use { input ->
+                val buf = ByteArray(64 * 1024)
+                var lastReport = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    done += n
+                    if (done > MAX_BYTES) throw IllegalStateException("文件超过 128MB，已停止下载")
+                    output.write(buf, 0, n)
+                    if (onProgress != null && done - lastReport >= 96 * 1024) {
+                        lastReport = done
+                        onProgress(done, total)
+                    }
+                }
+                onProgress?.invoke(done, total)
+            }
+            runCatching { output.fd.sync() }
+        }
+        if (total > 0 && done != total) {
+            throw IllegalStateException("下载中断（$done/$total 字节）")
+        }
+        return done
     }
 
     /**

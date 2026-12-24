@@ -1,10 +1,16 @@
 package com.yuemei.themebridge
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -58,6 +64,7 @@ data class UiState(
     val updateDownloading: Boolean = false,
     val updateError: String? = null,
     val updateApkPath: String? = null,
+    val updateApkSize: Long = 0L,
     /** 下载进度 0..1（0 表示总长度未知）。 */
     val updateProgress: Float = 0f,
     val updateBytes: Long = 0L,
@@ -197,6 +204,9 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         currentVersionCode = pkg?.let { PackageInfoCompat.getLongVersionCode(it).toInt() } ?: 0
         refresh()
         checkUpdate(silent = true)
+        viewModelScope.launch {
+            UpdateInstallBus.events.collect { (status, msg) -> handleInstallStatus(status, msg) }
+        }
     }
 
     fun refresh() {
@@ -1090,20 +1100,25 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun dismissUpdateDialog() = _state.update { it.copy(updateDialog = false) }
 
-    /** 下载 update.json 里给出的 APK（多个镜像依次尝试），下载完成后自动调起安装器。 */
+    /** 下载 update.json 里给出的 APK（多个镜像依次尝试），校验通过后自动调起安装。 */
     fun downloadUpdate() {
         val info = _state.value.updateInfo ?: return
         if (_state.value.updateDownloading) return
         viewModelScope.launch {
             _state.update {
-                it.copy(updateDownloading = true, updateError = null, updateProgress = 0f, updateBytes = 0L, updateApkPath = null)
+                it.copy(
+                    updateDownloading = true, updateError = null, updateProgress = 0f,
+                    updateBytes = 0L, updateApkPath = null, updateApkSize = 0L,
+                )
             }
             var lastError: Exception? = null
             for (url in info.apkUrls) {
                 try {
-                    val target = withContext(Dispatchers.IO) {
+                    val dest = withContext(Dispatchers.IO) {
                         updatesDir.mkdirs()
-                        val downloaded = Downloader.download(url, updatesDir) { done, total ->
+                        val part = File(updatesDir, "update.part")
+                        if (part.exists()) part.delete()
+                        val bytes = Downloader.downloadTo(url, part) { done, total ->
                             _state.update { st ->
                                 st.copy(
                                     updateBytes = done,
@@ -1111,21 +1126,27 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                                 )
                             }
                         }
-                        if (!Downloader.isZip(downloaded)) {
-                            downloaded.delete()
-                            throw IllegalStateException("下载到的不是安装包（镜像可能返回了错误页）")
+                        val problem = verifyUpdateApk(part, bytes)
+                        if (problem != null) {
+                            part.delete()
+                            throw IllegalStateException(problem)
                         }
-                        val dest = File(updatesDir, "yuemei-${info.versionName.ifBlank { "latest" }}.apk")
-                        Downloader.place(downloaded, dest)
-                        if (!dest.isFile || dest.length() == 0L) {
-                            throw IllegalStateException("安装包保存失败")
+                        val finalFile = File(updatesDir, "yuemei-${info.versionName.ifBlank { "latest" }}.apk")
+                        if (finalFile.exists()) finalFile.delete()
+                        if (!part.renameTo(finalFile)) {
+                            part.copyTo(finalFile, overwrite = true)
+                            part.delete()
                         }
-                        dest
+                        // 清掉旧版本残留的安装包，避免占空间或误装旧包
+                        updatesDir.listFiles()?.forEach { f -> if (f != finalFile && f.name.endsWith(".apk")) f.delete() }
+                        finalFile
                     }
+                    val size = dest.length()
                     _state.update {
                         it.copy(
-                            updateDownloading = false, updateApkPath = target.absolutePath, updateError = null,
-                            updateProgress = 1f, message = "新版本已下载完成，正在打开安装器…",
+                            updateDownloading = false, updateApkPath = dest.absolutePath, updateApkSize = size,
+                            updateError = null, updateProgress = 1f, updateBytes = size,
+                            message = "下载完成，正在安装…",
                         )
                     }
                     autoInstall()
@@ -1137,26 +1158,39 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             _state.update {
                 it.copy(
                     updateDownloading = false,
-                    updateError = "下载失败：" + (lastError?.message ?: "网络错误") + "。可以点「浏览器打开」手动下载安装包",
+                    updateError = "下载失败：" + (lastError?.message ?: "网络错误") + "，可点「浏览器打开」手动下载",
                 )
             }
         }
     }
 
+    /** 校验下载到的安装包：完整、是 APK、包名一致且版本更高。返回问题描述，通过时返回 null。 */
+    private fun verifyUpdateApk(file: File, bytes: Long): String? {
+        if (!file.isFile || file.length() <= 0L) return "安装包保存失败"
+        if (file.length() != bytes) return "安装包写入不完整"
+        if (!Downloader.isZip(file)) return "下载到的不是安装包（镜像可能返回了错误页）"
+        val info = runCatching { app.packageManager.getPackageArchiveInfo(file.absolutePath, 0) }.getOrNull()
+            ?: return "安装包已损坏，请重试或点「浏览器打开」手动下载"
+        if (info.packageName != app.packageName) return "安装包不是阅美"
+        val code = PackageInfoCompat.getLongVersionCode(info).toInt()
+        if (code <= currentVersionCode) return "安装包版本不比当前新"
+        return null
+    }
+
     /**
-     * 下载完成后自动安装：已允许「安装未知应用」就直接调起系统安装器；
+     * 下载完成后自动安装：已允许「安装未知应用」就直接调起安装；
      * 没允许就跳到授权页，回来时 [onActivityResume] 会自动继续安装。
      */
     private fun autoInstall() {
         val path = _state.value.updateApkPath ?: return
         val file = File(path)
-        if (!file.isFile) {
-            toast("安装包不存在，请重新下载")
+        if (!file.isFile || file.length() <= 0L) {
+            _state.update { it.copy(updateApkPath = null, updateApkSize = 0L, updateError = "安装包不完整，请重新下载") }
             return
         }
         if (!app.packageManager.canRequestPackageInstalls()) {
             pendingInstall = true
-            _state.update { it.copy(updateError = "下载完成。请打开「允许安装未知应用」，返回后会自动弹出安装界面") }
+            _state.update { it.copy(updateError = "请打开「允许安装未知应用」，返回后自动安装") }
             sysToast("请允许「阅美」安装未知应用，返回后自动安装")
             runCatching {
                 app.startActivity(
@@ -1175,7 +1209,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         if (!pendingInstall) return
         val path = _state.value.updateApkPath ?: return
         val file = File(path)
-        if (file.isFile && app.packageManager.canRequestPackageInstalls()) {
+        if (file.isFile && file.length() > 0L && app.packageManager.canRequestPackageInstalls()) {
             pendingInstall = false
             _state.update { it.copy(updateError = null) }
             launchInstaller(file)
@@ -1185,7 +1219,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** 调起系统安装器。 */
     fun installUpdate(context: Context) {
         val path = _state.value.updateApkPath
-        if (path.isNullOrBlank() || !File(path).isFile) {
+        if (path.isNullOrBlank() || !File(path).isFile || File(path).length() <= 0L) {
             toast("安装包不存在，请重新下载")
             return
         }
@@ -1204,10 +1238,125 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * 调起系统安装器。用 FileProvider 的 content:// 地址 + 读权限；带上 clipData 让各厂商 ROM 都能授予权限，
-     * 并准备 ACTION_INSTALL_PACKAGE 兜底。失败时把原因写进弹窗并弹系统 Toast（Toast 在弹窗之上可见）。
+     * 安装安装包：首选系统 PackageInstaller 会话（由系统自己读取安装包，不依赖 content:// 授权，
+     * 各厂商 ROM 兼容性最好）；会话方式失败时退回 FileProvider + ACTION_VIEW 传统方式。
      */
     private fun launchInstaller(file: File) {
+        viewModelScope.launch {
+            val err = withContext(Dispatchers.IO) { runCatching { installWithSession(file) }.exceptionOrNull() }
+            if (err == null) {
+                _state.update { it.copy(updateError = null) }
+                return@launch
+            }
+            launchInstallerLegacy(file)
+        }
+    }
+
+    /** 用 PackageInstaller 会话安装：写入会话后交给系统安装界面。 */
+    private fun installWithSession(file: File) {
+        val installer = app.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setSize(file.length())
+        }
+        val sessionId = installer.createSession(params)
+        val session = installer.openSession(sessionId)
+        try {
+            session.openWrite("base.apk", 0, file.length()).use { out ->
+                file.inputStream().use { input -> input.copyTo(out, 64 * 1024) }
+                runCatching { session.fsync(out) }
+            }
+            val result = Intent(app, InstallResultReceiver::class.java).apply {
+                setPackage(app.packageName)
+                putExtra("sessionId", sessionId)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            val pi = PendingIntent.getBroadcast(app, sessionId, result, flags)
+            session.commit(pi.intentSender)
+        } catch (e: Exception) {
+            runCatching { session.abandon() }
+            throw e
+        } finally {
+            runCatching { session.close() }
+        }
+    }
+
+    private fun handleInstallStatus(status: Int, message: String?) {
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION ->
+                _state.update { it.copy(updateError = null, message = "请在系统弹窗中确认安装") }
+            PackageInstaller.STATUS_SUCCESS ->
+                _state.update { it.copy(updateError = null, message = "安装完成") }
+            PackageInstaller.STATUS_FAILURE_ABORTED ->
+                _state.update { it.copy(updateError = "已取消安装，可点「安装更新」重试") }
+            PackageInstaller.STATUS_FAILURE_BLOCKED ->
+                _state.update { it.copy(updateError = "系统拦截了安装，请允许「阅美」安装未知应用后重试") }
+            PackageInstaller.STATUS_FAILURE_CONFLICT ->
+                _state.update { it.copy(updateError = "签名不一致，请先卸载旧版再安装") }
+            PackageInstaller.STATUS_FAILURE_INVALID ->
+                _state.update { it.copy(updateError = "安装包无效或已损坏，请重新下载", updateApkPath = null, updateApkSize = 0L) }
+            PackageInstaller.STATUS_FAILURE_STORAGE ->
+                _state.update { it.copy(updateError = "存储空间不足") }
+            PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+                _state.update { it.copy(updateError = "安装包与当前系统不兼容") }
+            PackageInstaller.STATUS_FAILURE_TIMEOUT ->
+                _state.update { it.copy(updateError = "安装超时，请重试") }
+            else ->
+                _state.update { it.copy(updateError = "安装失败" + if (message.isNullOrBlank()) "" else "：$message") }
+        }
+    }
+
+    /** 兜底：把已下载的安装包另存到「下载」目录，方便用文件管理器手动安装。 */
+    fun saveUpdateApkToDownloads() {
+        val path = _state.value.updateApkPath ?: return
+        val file = File(path)
+        if (!file.isFile || file.length() <= 0L) {
+            toast("安装包不存在，请重新下载")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val where = withContext(Dispatchers.IO) {
+                    val name = file.name
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val resolver = app.contentResolver
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, name)
+                            put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/阅美")
+                            put(MediaStore.Downloads.IS_PENDING, 1)
+                        }
+                        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: throw IllegalStateException("无法写入下载目录")
+                        try {
+                            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+                                ?: throw IllegalStateException("无法写入下载目录")
+                            values.clear()
+                            values.put(MediaStore.Downloads.IS_PENDING, 0)
+                            resolver.update(uri, values, null, null)
+                        } catch (e: Exception) {
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw e
+                        }
+                        "下载/阅美/$name"
+                    } else {
+                        val dir = File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: app.filesDir, "阅美")
+                        dir.mkdirs()
+                        val target = File(dir, name)
+                        file.copyTo(target, overwrite = true)
+                        target.absolutePath
+                    }
+                }
+                _state.update { it.copy(message = "已保存到 $where") }
+            } catch (e: Exception) {
+                _state.update { it.copy(message = "保存失败：" + (e.message ?: "未知错误")) }
+            }
+        }
+    }
+
+    /**
+     * 传统方式：FileProvider 的 content:// 地址 + 读权限，带 clipData 并准备 ACTION_INSTALL_PACKAGE 兜底。
+     */
+    private fun launchInstallerLegacy(file: File) {
         val uri = try {
             FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
         } catch (e: Exception) {

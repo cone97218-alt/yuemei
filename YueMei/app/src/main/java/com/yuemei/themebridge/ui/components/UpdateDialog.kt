@@ -74,7 +74,11 @@ fun UpdateDialog(state: UiState, currentVersion: String, vm: AppViewModel) {
                 }
                 if (state.updateError != null) NoteCard(state.updateError, isWarning = true)
                 if (state.updateApkPath != null && !state.updateDownloading) {
-                    NoteCard("已下载（${formatSize(File(state.updateApkPath).length())}），正在安装")
+                    val size = if (state.updateApkSize > 0L) state.updateApkSize else File(state.updateApkPath).length()
+                    NoteCard(
+                        "已下载（${formatSize(size)}）" + if (state.updateError == null) "，正在安装…" else ""
+                    )
+                    TextButton(onClick = { vm.saveUpdateApkToDownloads() }) { Text("另存到下载目录") }
                 }
                 Text(
                     "GitHub：github.com/${AppViewModel.REPO}",

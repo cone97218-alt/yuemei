@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.CircularProgressIndicator
@@ -125,6 +124,7 @@ private fun AppRoot(vm: AppViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var editorId by rememberSaveable { mutableStateOf<String?>(null) }
+    var importOpen by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.message) {
@@ -156,12 +156,15 @@ private fun AppRoot(vm: AppViewModel) {
         detailId = null
         vm.clearOutcome()
     }
+    BackHandler(enabled = editorTheme == null && detail == null && importOpen) {
+        importOpen = false
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (detail == null && editorTheme == null) {
+            if (detail == null && editorTheme == null && !importOpen) {
                 FloatingNavBar(tab = tab, onSelect = { tab = it })
             }
         },
@@ -186,6 +189,8 @@ private fun AppRoot(vm: AppViewModel) {
                     },
                     onEdit = { editorId = detail.id },
                 )
+            } else if (importOpen) {
+                InboxScreen(state = state, vm = vm, onBack = { importOpen = false })
             } else {
                 when (tab) {
                     0 -> LibraryScreen(
@@ -193,12 +198,11 @@ private fun AppRoot(vm: AppViewModel) {
                         store = vm.repo.store,
                         onOpenTheme = { detailId = it.id; vm.clearOutcome() },
                         onToggleFavorite = { vm.toggleFavorite(it) },
-                        onGoImport = { tab = 1 },
+                        onGoImport = { importOpen = true },
                         hasUpdate = state.updateInfo != null,
                         updateChecking = state.updateChecking,
                         onCheckUpdate = { vm.openUpdateDialog() },
                     )
-                    1 -> InboxScreen(state = state, vm = vm)
                     else -> ToolsScreen(state = state, vm = vm)
                 }
             }
@@ -239,7 +243,6 @@ private data class NavItem(val label: String, val icon: ImageVector)
 
 private val NAV_ITEMS = listOf(
     NavItem("主题库", Icons.Default.Home),
-    NavItem("导入", Icons.Default.AddCircle),
     NavItem("工具", Icons.Default.Build),
 )
 
