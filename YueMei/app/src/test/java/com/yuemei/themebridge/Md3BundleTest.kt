@@ -1,6 +1,9 @@
 package com.yuemei.themebridge
 
+import com.yuemei.themebridge.format.AssetSink
+import com.yuemei.themebridge.format.DecodeContext
 import com.yuemei.themebridge.format.Md3Bundle
+import com.yuemei.themebridge.format.Md3Codec
 import com.yuemei.themebridge.format.Md3PkgKind
 import com.yuemei.themebridge.format.ZipUtils
 import org.json.JSONArray
@@ -64,5 +67,40 @@ class Md3BundleTest {
         val plainZip = ZipUtils.zip(mapOf("readme.txt" to "hi".toByteArray()))
         assertEquals(Md3PkgKind.NONE, Md3Bundle.classify(plainZip))
         assertEquals(Md3PkgKind.NONE, Md3Bundle.classify("not a zip".toByteArray()))
+    }
+
+    @Test
+    fun md3Decode_readsUiStyleAndTransparentBackground() {
+        val cfg = JSONObject()
+            .put("themeBackgroundColor", 0)
+            .put("themeBackgroundColorNight", 0)
+            .put("primaryTextColor", 0xFF1C1917.toInt())
+            .put("themeColor", 0xFFD97757.toInt())
+            .put("showHome", true).put("showDiscovery", true).put("showRss", true)
+            .put("showBottomView", true)
+            .put("mainNavigationOrder", "home,bookshelf,explore,rss,my")
+            .put("labelVisibilityMode", "auto")
+            .put("useFloatingBottomBar", true)
+            .put("useFloatingBottomBarLiquidGlass", true)
+            .put("coverShowName", false).put("coverShowAuthor", true)
+            .put("defaultHomePage", "bookshelf")
+            .put("bottomBarBlurAlpha", 40)
+            .put("bottomBarOpacity", 94)
+            .put("topBarBlurRadius", 29).put("topBarBlurAlpha", 73)
+        val manifest = JSONObject().put("name", "透明测试").put("config", cfg).put("assets", JSONObject())
+        val zip = ZipUtils.zip(mapOf("manifest.json" to manifest.toString().toByteArray()))
+        val ctx = DecodeContext(newId = { "id1" }, sinkFor = { AssetSink { key, _, _ -> "$key.bin" } })
+        val theme = Md3Codec.decodeZip(ZipUtils.unzip(zip), "fallback", ctx).first()
+        assertTrue(theme.light.backgroundTransparent)
+        assertTrue(theme.dark.backgroundTransparent)
+        val md3 = theme.md3
+        assertTrue(md3 != null)
+        assertEquals(listOf("home", "bookshelf", "explore", "rss", "my"), md3!!.navOrder)
+        assertTrue(md3.useFloatingBottomBar)
+        assertEquals("auto", md3.labelVisibilityMode)
+        assertFalse(md3.coverShowName)
+        assertTrue(md3.coverShowAuthor)
+        assertEquals(29, md3.topBarBlurRadius)
+        assertEquals(73, md3.topBarBlurAlpha)
     }
 }

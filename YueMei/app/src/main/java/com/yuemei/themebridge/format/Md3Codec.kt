@@ -1,6 +1,7 @@
 package com.yuemei.themebridge.format
 
 import com.yuemei.themebridge.model.AppKind
+import com.yuemei.themebridge.model.Md3UiStyle
 import com.yuemei.themebridge.model.ModeColors
 import com.yuemei.themebridge.model.ReaderMode
 import com.yuemei.themebridge.model.ReaderStyle
@@ -83,13 +84,47 @@ object Md3Codec {
         return out
     }
 
+    private fun isTransparentColor(o: JSONObject, key: String): Boolean {
+        if (!o.has(key) || o.isNull(key)) return false
+        return when (val v = o.opt(key)) {
+            is Number -> v.toInt() == 0
+            is String -> v.trim().lowercase() in setOf("0", "#00000000", "transparent")
+            else -> false
+        }
+    }
+
+    private fun parseUiStyle(o: JSONObject): Md3UiStyle = Md3UiStyle(
+        showHome = o.boolOrNull("showHome") ?: true,
+        showDiscovery = o.boolOrNull("showDiscovery") ?: true,
+        showRss = o.boolOrNull("showRss") ?: true,
+        showBottomView = o.boolOrNull("showBottomView") ?: true,
+        navOrder = o.str("mainNavigationOrder")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+            ?.ifEmpty { null } ?: listOf("home", "bookshelf", "explore", "rss", "my"),
+        labelVisibilityMode = o.str("labelVisibilityMode") ?: "auto",
+        useFloatingBottomBar = o.boolOrNull("useFloatingBottomBar") ?: true,
+        liquidGlass = o.boolOrNull("useFloatingBottomBarLiquidGlass") ?: true,
+        bottomBarOpacity = o.intOrNull("bottomBarOpacity") ?: 94,
+        bottomBarBlurAlpha = o.intOrNull("bottomBarBlurAlpha") ?: 40,
+        topBarBlurRadius = o.intOrNull("topBarBlurRadius") ?: 29,
+        topBarBlurAlpha = o.intOrNull("topBarBlurAlpha") ?: 73,
+        topBarOpacity = o.intOrNull("topBarOpacity") ?: 100,
+        showStatusBar = o.boolOrNull("showStatusBar") ?: true,
+        coverShowName = o.boolOrNull("coverShowName") ?: false,
+        coverShowAuthor = o.boolOrNull("coverShowAuthor") ?: false,
+        coverShowShadow = o.boolOrNull("coverShowShadow") ?: false,
+        coverShowStroke = o.boolOrNull("coverShowStroke") ?: true,
+        defaultHomePage = o.str("defaultHomePage") ?: "bookshelf",
+    )
+
     private fun modeOf(o: JSONObject, night: Boolean): ModeColors {
         fun c(k: String) = colorFromJson(o, k)?.let { ColorUtils.hex(it) }
         val divider = if (o.boolOrNull("enableItemDivider") == true) c("itemDividerColor") else null
+        val dayTransparent = isTransparentColor(o, "themeBackgroundColor")
+        val nightTransparent = if (o.has("themeBackgroundColorNight")) isTransparentColor(o, "themeBackgroundColorNight") else dayTransparent
         return if (!night) {
             ModeColors(
                 primary = c("cPrimary") ?: c("themeColor"),
-                background = c("themeBackgroundColor"),
+                background = if (dayTransparent) null else c("themeBackgroundColor"),
                 surface = c("labelContainerColor"),
                 onBackground = c("primaryTextColor"),
                 onSurfaceVariant = c("secondaryTextColor"),
@@ -98,11 +133,12 @@ object Md3Codec {
                 shelf = c("bookshelfCardColor"),
                 divider = divider,
                 inputBackground = c("bookInfoInputColor"),
+                backgroundTransparent = dayTransparent,
             )
         } else {
             ModeColors(
                 primary = c("cNPrimary") ?: c("themeColorNight") ?: c("themeColor"),
-                background = c("themeBackgroundColorNight") ?: c("themeBackgroundColor"),
+                background = if (nightTransparent) null else (c("themeBackgroundColorNight") ?: c("themeBackgroundColor")),
                 surface = c("labelContainerColorNight") ?: c("labelContainerColor"),
                 onBackground = c("primaryTextColorNight") ?: c("primaryTextColor"),
                 onSurfaceVariant = c("secondaryTextColorNight") ?: c("secondaryTextColor"),
@@ -110,6 +146,7 @@ object Md3Codec {
                 shelf = c("bookshelfCardColorDark") ?: c("bookshelfCardColor"),
                 divider = divider,
                 inputBackground = c("bookInfoInputColor"),
+                backgroundTransparent = nightTransparent,
             )
         }
     }
@@ -210,6 +247,7 @@ object Md3Codec {
             containerBgOpacity = containerBgOpacity,
             containerOpacity = containerOpacity,
             themeModeHint = root.str("themeMode"),
+            md3 = parseUiStyle(root),
         )
     }
 

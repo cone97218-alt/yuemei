@@ -115,7 +115,7 @@ fun ThemeDetailScreen(
     var hfScheme by remember(theme.id) { mutableStateOf("auto") }
     var hfKey by remember(theme.id) { mutableStateOf("") }
     var hfHighlights by remember(theme.id) { mutableStateOf(true) }
-    var hfFonts by remember(theme.id) { mutableStateOf(false) }
+    var hfFonts by remember(theme.id) { mutableStateOf(true) }
     var progressSvg by remember(theme.id) { mutableStateOf("") }
     var progressName by remember(theme.id) { mutableStateOf("") }
 
@@ -221,43 +221,23 @@ fun ThemeDetailScreen(
 
                     if (md3Bundled) {
                         Spacer(Modifier.height(12.dp))
-                        if (activeMd3Tab == "theme") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                PrimaryButton(
-                                    text = "保存主题包",
-                                    onClick = { vm.exportMd3ThemePackage(theme) },
-                                    enabled = state.busy == null,
-                                    modifier = Modifier.weight(1.5f),
-                                    height = 42.dp,
-                                )
-                                GhostButton(
-                                    text = "打开 MD3",
-                                    onClick = { vm.openMd3() },
-                                    modifier = Modifier.weight(1f),
-                                    height = 42.dp,
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Caption("保存到 下载/阅美，在 MD3 主题管理里选它导入", modifier = Modifier.padding(horizontal = 4.dp))
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                PrimaryButton(
-                                    text = "导入到 MD3",
-                                    onClick = { vm.importMd3LayoutToMd3(theme) },
-                                    enabled = state.busy == null,
-                                    modifier = Modifier.weight(1.5f),
-                                    height = 42.dp,
-                                )
-                                GhostButton(
-                                    text = "打开 MD3",
-                                    onClick = { vm.openMd3() },
-                                    modifier = Modifier.weight(1f),
-                                    height = 42.dp,
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Caption("一键导入 MD3 阅读页的主题列表", modifier = Modifier.padding(horizontal = 4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            PrimaryButton(
+                                text = "一键导入 MD3",
+                                onClick = { vm.sendToMd3(theme) },
+                                enabled = state.busy == null,
+                                modifier = Modifier.weight(1.5f),
+                                height = 42.dp,
+                            )
+                            GhostButton(
+                                text = "打开 MD3",
+                                onClick = { vm.openMd3() },
+                                modifier = Modifier.weight(1f),
+                                height = 42.dp,
+                            )
                         }
+                        Spacer(Modifier.height(6.dp))
+                        Caption("主题包存到 下载/阅美 · 排版自动导入 MD3", modifier = Modifier.padding(horizontal = 4.dp))
                         if (!hasMd3Theme || !hasMd3Layout) {
                             Spacer(Modifier.height(6.dp))
                             GhostButton(
@@ -372,11 +352,11 @@ fun ThemeDetailScreen(
             if (!md3Bundled) {
                 SectionHeader("发送到 MD3")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    TonalButton(
-                        text = "导入阅读样式",
-                        onClick = { vm.importReadStyleToMd3(theme) },
-                        enabled = theme.reader?.isEmpty() == false,
-                        modifier = Modifier.weight(1.3f),
+                    PrimaryButton(
+                        text = "一键导入 MD3",
+                        onClick = { vm.sendToMd3(theme) },
+                        enabled = state.busy == null,
+                        modifier = Modifier.weight(1.5f),
                         height = 42.dp,
                     )
                     GhostButton(
@@ -386,6 +366,8 @@ fun ThemeDetailScreen(
                         height = 42.dp,
                     )
                 }
+                Spacer(Modifier.height(2.dp))
+                Caption("主题包自动存到 下载/阅美 · 排版自动导入 MD3", modifier = Modifier.padding(horizontal = 4.dp))
             }
 
             if (state.outcome != null && state.outcomeThemeName == theme.name) {

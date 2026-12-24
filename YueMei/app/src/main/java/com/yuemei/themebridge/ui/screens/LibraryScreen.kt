@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -82,9 +84,12 @@ fun LibraryScreen(
     onCheckUpdate: () -> Unit = {},
     onDeleteThemes: (List<String>) -> Unit = {},
     onFavoriteThemes: (List<String>, Boolean) -> Unit = { _, _ -> },
+    gridState: LazyGridState = rememberLazyGridState(),
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
+    filter: String = "全部",
+    onFilterChange: (String) -> Unit = {},
 ) {
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("全部") }
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -113,6 +118,7 @@ fun LibraryScreen(
     Box(modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
+            state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (selecting) 88.dp else 24.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -178,14 +184,14 @@ fun LibraryScreen(
                         }
                     }
                     Spacer(Modifier.height(14.dp))
-                    SearchField(query = query, onQueryChange = { query = it })
+                    SearchField(query = query, onQueryChange = onQueryChange)
                     Spacer(Modifier.height(10.dp))
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         for (f in filters) {
-                            PillChip(label = f, selected = filter == f, onClick = { filter = f })
+                            PillChip(label = f, selected = filter == f, onClick = { onFilterChange(f) })
                         }
                     }
                     Spacer(Modifier.height(4.dp))
@@ -389,8 +395,9 @@ private fun ThemeCard(
             Box {
                 BookshelfMock(
                     theme = theme, dark = false, store = store,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(0.76f),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(0.62f),
                     showChrome = true,
+                    maxRows = 2,
                 )
                 if (selecting) {
                     Box(

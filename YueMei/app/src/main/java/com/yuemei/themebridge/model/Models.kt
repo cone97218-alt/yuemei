@@ -1,5 +1,6 @@
 package com.yuemei.themebridge.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
 /** 支持的美化来源/目标软件。 */
@@ -17,6 +18,7 @@ enum class AppKind(val label: String, val short: String) {
 }
 
 /** 应用界面的一套配色（浅色或深色）。颜色统一存为 #AARRGGBB 或 #RRGGBB 字符串。 */
+@Immutable
 @Serializable
 data class ModeColors(
     val primary: String? = null,
@@ -33,6 +35,8 @@ data class ModeColors(
     val divider: String? = null,
     /** 输入框/搜索框底色（Reeden inputBackgroundColor / searchFieldBackgroundColor）。 */
     val inputBackground: String? = null,
+    /** 背景透明（MD3 的 themeBackgroundColor=0 表示透明底，由背景图/壁纸透出）。 */
+    val backgroundTransparent: Boolean = false,
 ) {
     fun isEmpty(): Boolean = listOf(
         primary, secondary, background, surface, onBackground, onSurfaceVariant, outline, bottomBar,
@@ -41,6 +45,7 @@ data class ModeColors(
 }
 
 /** 阅读页（正文）单套配色。 */
+@Immutable
 @Serializable
 data class ReaderMode(
     val bgColor: String? = null,
@@ -51,6 +56,7 @@ data class ReaderMode(
 )
 
 /** 阅读页样式（日/夜）。 */
+@Immutable
 @Serializable
 data class ReaderStyle(
     val light: ReaderMode = ReaderMode(),
@@ -113,6 +119,7 @@ data class ReaderStyle(
 }
 
 /** 主题携带的图片/字体资源，值为主题目录内的文件名。 */
+@Immutable
 @Serializable
 data class ThemeAssets(
     val bgLight: String? = null,
@@ -128,7 +135,34 @@ data class ThemeAssets(
     val font: String? = null,
 )
 
+/** MD3 应用外观设置（底栏/顶栏/封面等，用于预览与还原 MD3 实际观感）。 */
+@Immutable
+@Serializable
+data class Md3UiStyle(
+    val showHome: Boolean = true,
+    val showDiscovery: Boolean = true,
+    val showRss: Boolean = true,
+    val showBottomView: Boolean = true,
+    val navOrder: List<String> = listOf("home", "bookshelf", "explore", "rss", "my"),
+    /** auto 仅选中项显示文字 / labeled 全部显示 / unlabeled 只显示图标。 */
+    val labelVisibilityMode: String = "auto",
+    val useFloatingBottomBar: Boolean = true,
+    val liquidGlass: Boolean = true,
+    val bottomBarOpacity: Int = 94,
+    val bottomBarBlurAlpha: Int = 40,
+    val topBarBlurRadius: Int = 29,
+    val topBarBlurAlpha: Int = 73,
+    val topBarOpacity: Int = 100,
+    val showStatusBar: Boolean = true,
+    val coverShowName: Boolean = false,
+    val coverShowAuthor: Boolean = false,
+    val coverShowShadow: Boolean = false,
+    val coverShowStroke: Boolean = true,
+    val defaultHomePage: String = "bookshelf",
+)
+
 /** 统一主题模型：所有软件的美化先解析成它，再导出成目标软件格式。 */
+@Immutable
 @Serializable
 data class UnifiedTheme(
     val id: String,
@@ -167,6 +201,8 @@ data class UnifiedTheme(
     val md3ThemePkg: String? = null,
     /** MD3 阅读排版包文件名（主题目录内，如 md3_layout.zip）。 */
     val md3LayoutPkg: String? = null,
+    /** MD3 外观设置（仅 MD3 来源主题有值）。 */
+    val md3: Md3UiStyle? = null,
 ) {
     /** 是否携带 MD3 包（应用主题 / 阅读排版）。 */
     fun hasMd3Packages(): Boolean = source == AppKind.MD3 && (!md3ThemePkg.isNullOrBlank() || !md3LayoutPkg.isNullOrBlank())

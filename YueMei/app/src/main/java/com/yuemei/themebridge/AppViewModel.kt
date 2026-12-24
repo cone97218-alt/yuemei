@@ -614,15 +614,18 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             try {
                 val outcome = withContext(Dispatchers.IO) { repo.convertHighFidelity(theme, target, options) }
                 var savedName: String? = null
+                var savedId: String? = null
                 if (target == AppKind.MD3) {
                     // MD3 同时产出「应用主题包」与「阅读排版包」，合并成一条记录
                     val zips = outcome.files.filter { it.name.lowercase().endsWith(".zip") }
                     val themeFile = zips.firstOrNull { it.name.contains("应用主题") || it.label.contains("应用主题") } ?: zips.firstOrNull()
                     val layoutFile = zips.firstOrNull { it.name.contains("排版") || it.label.contains("排版") }
                     if (themeFile != null) {
-                        savedName = withContext(Dispatchers.IO) {
-                            runCatching { repo.saveMd3Bundle(File(themeFile.path), layoutFile?.let { File(it.path) }, theme)?.name }.getOrNull()
+                        val saved = withContext(Dispatchers.IO) {
+                            runCatching { repo.saveMd3Bundle(File(themeFile.path), layoutFile?.let { File(it.path) }, theme) }.getOrNull()
                         }
+                        savedName = saved?.name
+                        savedId = saved?.id
                     }
                 } else {
                     val firstPkg = outcome.files.firstOrNull { f ->
@@ -643,6 +646,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     it.copy(
                         busy = null, themes = list, outcome = outcome, outcomeThemeName = theme.name, outcomeTarget = target,
                         message = if (savedName != null) "转换完成，已存入主题库：$savedName" else "转换完成，生成 ${outcome.files.size} 个文件",
+                        // 转 MD3 完成后直接进入合并好的条目，点一下就能导入 MD3
+                        remapResultThemeId = savedId ?: it.remapResultThemeId,
                     )
                 }
             } catch (e: Exception) {
@@ -823,22 +828,67 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 通过 legado://import/readConfig 把阅读样式（含背景图、字体）直接送进 MD3 的阅读主题列表。 */
-    fun importReadStyleToMd3(theme: UnifiedTheme) {
+    /**
+     * 一键发送到 MD3：主题包自动存到「下载/阅美」，阅读排版通过 legado://import/readConfig 直接导入 MD3，
+     * 随后自动打开 MD3（主题包在 MD3 主题管理里选刚保存的 zip 即可）。
+     */
+    fun sendToMd3(theme: UnifiedTheme) {
         viewModelScope.launch {
-            _state.update { it.copy(busy = "正在生成阅读样式…") }
-            val r = try {
-                val zip = withContext(Dispatchers.IO) { repo.buildMd3ReadStyleZip(theme) }
-                _state.update { it.copy(busy = null) }
-                if (zip == null) Md3Handoff.Result.Failed("这个主题没有阅读样式")
-                else Md3Handoff.importReadStyleZip(app, zip)
+            _state.update { it.copy(busy = "正在准备 MD3 导入…") }
+            try {
+                val prepared = withContext(Dispatchers.IO) {
+                    var themeBytes: ByteArray? = null
+                    var layoutBytes: ByteArray? = null
+                    if (theme.hasMd3Packages()) {
+                        themeBytes = repo.store.readAsset(theme.id, theme.md3ThemePkg)
+                        layoutBytes = repo.store.readAsset(theme.id, theme.md3LayoutPkg) ?: repo.buildMd3ReadStyleZip(theme)
+                    } else {
+                        val outcome = repo.convertHighFidelity(
+                            theme, AppKind.MD3,
+                            JsThemeEngine.Options(includeHighlights = true, exportFonts = true),
+                        )
+                        val zips = outcome.files.filter { it.name.lowercase().endsWith(".zip") }
+                        val themeFile = zips.firstOrNull { it.name.contains("应用主题") || it.label.contains("应用主题") } ?: zips.firstOrNull()
+                        val layoutFile = zips.firstOrNull { it.name.contains("排版") || it.label.contains("排版") }
+                        val saved = if (themeFile != null) {
+                            runCatching { repo.saveMd3Bundle(File(themeFile.path), layoutFile?.let { File(it.path) }, theme) }.getOrNull()
+                        } else null
+                        if (saved != null) {
+                            themeBytes = repo.store.readAsset(saved.id, saved.md3ThemePkg)
+                            layoutBytes = repo.store.readAsset(saved.id, saved.md3LayoutPkg)
+                                ?: layoutFile?.let { runCatching { File(it.path).readBytes() }.getOrNull() }
+                        } else {
+                            themeBytes = themeFile?.let { runCatching { File(it.path).readBytes() }.getOrNull() }
+                            layoutBytes = layoutFile?.let { runCatching { File(it.path).readBytes() }.getOrNull() }
+                        }
+                    }
+                    val where = themeBytes?.let { bytes ->
+                        Md3Handoff.saveToDownloads(app, ThemeEncoder.safeName(theme.name) + "_MD3应用主题.zip", bytes)
+                    }
+                    val launched = if (layoutBytes != null) {
+                        Md3Handoff.importReadStyleZip(app, layoutBytes)
+                    } else {
+                        Md3Handoff.Result.Failed("缺少阅读排版包")
+                    }
+                    where to launched
+                }
+                val list = withContext(Dispatchers.IO) { repo.themes() }
+                _state.update { it.copy(busy = null, themes = list) }
+                val (where, launched) = prepared
+                val msg = buildString {
+                    if (where != null) append("主题包已存到 ").append(where)
+                    if (launched is Md3Handoff.Result.Ok) {
+                        if (isNotEmpty()) append("；")
+                        append("阅读排版已发送到 MD3")
+                    } else if (launched is Md3Handoff.Result.Failed) {
+                        if (isNotEmpty()) append("；")
+                        append(launched.message)
+                    }
+                }
+                if (msg.isNotBlank()) sysToast(msg)
+                if (launched is Md3Handoff.Result.Failed) toast(launched.message)
             } catch (e: Exception) {
-                _state.update { it.copy(busy = null) }
-                Md3Handoff.Result.Failed("生成阅读样式失败：" + (e.message ?: "未知错误"))
-            }
-            when (r) {
-                is Md3Handoff.Result.Ok -> toast("已发送到 MD3，导入后到阅读页 →「主题」列表里就能看到")
-                is Md3Handoff.Result.Failed -> toast(r.message)
+                _state.update { it.copy(busy = null, message = "导入 MD3 失败：" + (e.message ?: "未知错误")) }
             }
         }
     }

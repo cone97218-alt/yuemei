@@ -33,6 +33,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -121,6 +122,16 @@ private fun AppRoot(vm: AppViewModel) {
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var editorId by rememberSaveable { mutableStateOf<String?>(null) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
+    // 主题库的滚动位置、搜索词与筛选条件提升到这里，进出详情页后不会回到顶部
+    val libraryGridState = rememberLazyGridState()
+    var libraryQuery by rememberSaveable { mutableStateOf("") }
+    var libraryFilter by rememberSaveable { mutableStateOf("全部") }
+    val openTheme = remember { { t: com.yuemei.themebridge.model.UnifiedTheme -> detailId = t.id; vm.clearOutcome() } }
+    val toggleFavorite = remember { { t: com.yuemei.themebridge.model.UnifiedTheme -> vm.toggleFavorite(t) } }
+    val openImport = remember { { importOpen = true } }
+    val checkUpdate = remember { { vm.openUpdateDialog() } }
+    val deleteThemes = remember { { ids: List<String> -> vm.deleteThemes(ids) } }
+    val favoriteThemes = remember { { ids: List<String>, fav: Boolean -> vm.setFavoriteThemes(ids, fav) } }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(state.message) {
@@ -186,14 +197,19 @@ private fun AppRoot(vm: AppViewModel) {
                 LibraryScreen(
                     themes = state.themes,
                     store = vm.repo.store,
-                    onOpenTheme = { detailId = it.id; vm.clearOutcome() },
-                    onToggleFavorite = { vm.toggleFavorite(it) },
-                    onGoImport = { importOpen = true },
+                    onOpenTheme = openTheme,
+                    onToggleFavorite = toggleFavorite,
+                    onGoImport = openImport,
                     hasUpdate = state.updateInfo != null,
                     updateChecking = state.updateChecking,
-                    onCheckUpdate = { vm.openUpdateDialog() },
-                    onDeleteThemes = { ids -> vm.deleteThemes(ids) },
-                    onFavoriteThemes = { ids, fav -> vm.setFavoriteThemes(ids, fav) },
+                    onCheckUpdate = checkUpdate,
+                    onDeleteThemes = deleteThemes,
+                    onFavoriteThemes = favoriteThemes,
+                    gridState = libraryGridState,
+                    query = libraryQuery,
+                    onQueryChange = { libraryQuery = it },
+                    filter = libraryFilter,
+                    onFilterChange = { libraryFilter = it },
                 )
             }
 

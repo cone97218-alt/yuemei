@@ -124,10 +124,14 @@ object ColorUtils {
     }
 
     private fun fill(c: ModeColors, isDarkMode: Boolean): ModeColors {
+        val transparent = c.backgroundTransparent
         val bg = parse(c.background) ?: if (isDarkMode) rgb(18, 18, 20) else rgb(250, 248, 244)
         val onBg = parse(c.onBackground) ?: (if (isDark(bg)) rgb(232, 230, 226) else rgb(40, 38, 36))
         val primary = parse(c.primary) ?: (if (isDarkMode) rgb(208, 188, 255) else rgb(103, 80, 164))
-        val surface = parse(c.surface) ?: mix(bg, onBg, if (isDarkMode) 0.08f else 0.05f)
+        val surface = parse(c.surface) ?: if (transparent) {
+            // 透明底主题：MD3 的表面色由主色色调板派生
+            mix(primary, if (isDarkMode) rgb(22, 20, 20) else rgb(252, 249, 246), if (isDarkMode) 0.82f else 0.87f)
+        } else mix(bg, onBg, if (isDarkMode) 0.08f else 0.05f)
         val secondary = parse(c.secondary) ?: primary
         val onVar = parse(c.onSurfaceVariant) ?: mix(onBg, bg, 0.35f)
         val outline = parse(c.outline) ?: mix(onBg, bg, 0.55f)
@@ -144,6 +148,7 @@ object ColorUtils {
             shelf = parse(c.shelf)?.let { hex(it) },
             divider = parse(c.divider)?.let { hex(it) },
             inputBackground = parse(c.inputBackground)?.let { hex(it) },
+            backgroundTransparent = transparent,
         )
     }
 
@@ -164,6 +169,7 @@ object ColorUtils {
                 onSurfaceVariant = hex(mix(onBg, nbg, 0.32f)),
                 outline = hex(mix(onBg, nbg, 0.55f)),
                 bottomBar = hex(lighten(nbg, 0.05f)),
+                backgroundTransparent = src.backgroundTransparent,
             )
         } else {
             val nbg = lighten(mix(WHITE, bg, 0.08f), 0.84f)
@@ -177,6 +183,7 @@ object ColorUtils {
                 onSurfaceVariant = hex(mix(onBg, nbg, 0.32f)),
                 outline = hex(mix(onBg, nbg, 0.55f)),
                 bottomBar = hex(darken(nbg, 0.04f)),
+                backgroundTransparent = src.backgroundTransparent,
             )
         }
     }

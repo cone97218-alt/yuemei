@@ -24,23 +24,34 @@ class ThemeStore(context: Context) {
         root.mkdirs()
     }
 
+    /** 内存缓存：避免每次界面刷新都重新读取并解析 index.json。 */
+    private var cache: List<UnifiedTheme>? = null
+
     @Synchronized
     fun load(): List<UnifiedTheme> {
-        if (!indexFile.isFile) return emptyList()
-        return try {
+        cache?.let { return it }
+        if (!indexFile.isFile) {
+            cache = emptyList()
+            return emptyList()
+        }
+        val parsed = try {
             json.decodeFromString<List<UnifiedTheme>>(indexFile.readText())
         } catch (_: Exception) {
             emptyList()
         }
+        cache = parsed
+        return parsed
     }
 
     @Synchronized
     fun saveAll(list: List<UnifiedTheme>) {
         root.mkdirs()
+        val snapshot = list.toList()
         val tmp = File(root, "index.json.tmp")
-        tmp.writeText(json.encodeToString(list))
+        tmp.writeText(json.encodeToString(snapshot))
         if (indexFile.exists()) indexFile.delete()
         tmp.renameTo(indexFile)
+        cache = snapshot
     }
 
     fun dirFor(id: String): File = File(root, id)

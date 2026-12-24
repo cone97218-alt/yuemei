@@ -1,5 +1,6 @@
 package com.yuemei.themebridge.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
@@ -33,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +45,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -52,6 +59,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuemei.themebridge.format.ColorUtils
+import com.yuemei.themebridge.model.Md3UiStyle
 import com.yuemei.themebridge.model.ModeColors
 import com.yuemei.themebridge.model.ReaderMode
 import com.yuemei.themebridge.model.UnifiedTheme
@@ -64,24 +72,83 @@ fun String?.toComposeColor(fallback: Color = Color(0xFF888888)): Color {
     return Color(argb)
 }
 
-/** 异步从主题资源目录读取图片。 */
+/** 预览图片内存缓存，避免列表滚动时反复解码同一张图。 */
+private object PreviewBitmaps {
+    private val cache = object : android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun get(key: String): Bitmap? = cache.get(key)
+    fun put(key: String, bitmap: Bitmap) {
+        cache.put(key, bitmap)
+    }
+}
+
+/** 异步从主题资源目录读取图片（带内存缓存与按文件信息失效）。 */
 @Composable
 fun rememberAssetImage(store: ThemeStore, themeId: String, assetName: String?): ImageBitmap? {
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, themeId, assetName) {
-        value = if (assetName.isNullOrBlank()) null else withContext(Dispatchers.IO) {
+    val file = remember(themeId, assetName) { store.assetFile(themeId, assetName) }
+    val key = remember(file) { file?.let { "${it.absolutePath}:${it.lastModified()}:${it.length()}" } }
+    val cached = remember(key) { key?.let { PreviewBitmaps.get(it) }?.asImageBitmap() }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cached, key) {
+        if (key == null || file == null) {
+            value = null
+            return@produceState
+        }
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        val decoded = withContext(Dispatchers.IO) {
             runCatching {
-                store.assetFile(themeId, assetName)?.let { f ->
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                    BitmapFactory.decodeFile(f.absolutePath, opts)?.asImageBitmap()
-                }
+                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
             }.getOrNull()
         }
+        if (decoded != null) PreviewBitmaps.put(key, decoded)
+        value = decoded?.asImageBitmap()
     }
     return bitmap
 }
 
 private val SAMPLE_TITLES = listOf("山海旧事", "长夜将明", "风从谷底来", "北岛手记", "人间草木", "归途", "夜航船", "南山南", "小镇来信")
 private val SAMPLE_AUTHORS = listOf("沈砚", "林见秋", "周行", "苏白", "陈一鸣", "佚名", "顾青", "叶舟", "陈默")
+
+private val NAV_LABELS = mapOf(
+    "home" to "首页", "bookshelf" to "书架", "explore" to "发现", "rss" to "订阅", "my" to "我的",
+)
+
+private fun fallbackNavIcon(key: String): ImageVector = when (key) {
+    "home" -> Icons.Default.Home
+    "bookshelf" -> Icons.Default.List
+    "explore" -> Icons.Default.Search
+    "rss" -> Icons.Default.Notifications
+    else -> Icons.Default.Person
+}
+
+private fun md3Destinations(style: Md3UiStyle): List<String> {
+    val order = style.navOrder.ifEmpty { listOf("home", "bookshelf", "explore", "rss", "my") }
+    return order.filter { key ->
+        when (key) {
+            "home" -> style.showHome
+            "explore" -> style.showDiscovery
+            "rss" -> style.showRss
+            else -> true
+        }
+    }.distinct()
+}
+
+/** 透明背景主题的「壁纸」底：用主色与表面色调出柔和渐变，代替生硬的纯白底。 */
+private fun wallpaperBrush(primary: Color, surface: Color, dark: Boolean): Brush {
+    val p = ColorUtils.parse(primary.toArgbHex()) ?: 0xFF6750A4.toInt()
+    val white = 0xFFFFFFFF.toInt()
+    val black = 0xFF101012.toInt()
+    val a = Color(if (dark) ColorUtils.mix(p, black, 0.62f) else ColorUtils.mix(p, white, 0.55f))
+    val b = Color(if (dark) ColorUtils.mix(p, black, 0.84f) else ColorUtils.mix(p, white, 0.84f))
+    return Brush.linearGradient(listOf(a, b, surface.copy(alpha = 0.9f)))
+}
+
+private fun Color.toArgbHex(): String = String.format("#%08X", toArgb())
 
 /** 按 360dp 手机宽度等比缩放的系数，让预览与真机比例一致。 */
 private fun scaleOf(widthDp: Float): Float = (widthDp / 360f).coerceIn(0.25f, 1.4f)
@@ -135,8 +202,8 @@ private fun StatusBarMock(color: Color, s: Float, time: String = "9:41") {
 }
 
 /**
- * 书架预览：按真机布局等比缩放绘制（状态栏、顶栏、搜索框、三列书封、底栏图标）。
- * 底栏图标与封面优先用主题自带资源，没有则用系统图标 / 渐变占位。
+ * 书架预览：按真机布局等比缩放绘制（状态栏、顶栏、搜索框、书封、底栏）。
+ * MD3 主题按 MD3 的实际设置渲染：5:7 封面、按开关决定是否显示书名、悬浮胶囊底栏与标签显示规则。
  */
 @Composable
 fun BookshelfMock(
@@ -146,8 +213,11 @@ fun BookshelfMock(
     modifier: Modifier = Modifier,
     showChrome: Boolean = true,
     cornerRadius: Dp = 16.dp,
+    maxRows: Int = 3,
 ) {
     val mode = if (dark) theme.dark else theme.light
+    val md3 = theme.md3
+    val transparentBg = mode.backgroundTransparent
     val bg = mode.background.toComposeColor(if (dark) Color(0xFF121214) else Color(0xFFFAF8F4))
     val onBg = mode.onBackground.toComposeColor(if (dark) Color(0xFFE8E6E2) else Color(0xFF282624))
     val surface = mode.surface.toComposeColor(Color(0xFFE8E4DC))
@@ -159,24 +229,54 @@ fun BookshelfMock(
     val bgImage = rememberAssetImage(store, theme.id, if (dark) theme.assets.bgDark else theme.assets.bgLight)
     val imageAlpha = ((theme.containerBgOpacity ?: 100) / 100f).coerceIn(0f, 1f)
     val coverNames = if (dark) theme.assets.coverDark.ifEmpty { theme.assets.coverLight } else theme.assets.coverLight.ifEmpty { theme.assets.coverDark }
-    val covers = (0..8).map { i -> rememberAssetImage(store, theme.id, coverNames.getOrNull(i)) }
+    val covers = (0 until (maxRows * 3).coerceIn(3, 9)).map { i -> rememberAssetImage(store, theme.id, coverNames.getOrNull(i)) }
     val nav = theme.assets.navIcons
-    val navShelf = rememberAssetImage(store, theme.id, nav["bookshelf.selected"] ?: nav["bookshelf"] ?: nav["home"])
-    val navExplore = rememberAssetImage(store, theme.id, nav["explore"])
-    val navRss = rememberAssetImage(store, theme.id, nav["rss"])
-    val navMy = rememberAssetImage(store, theme.id, nav["my"])
 
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(cornerRadius)).background(bg)) {
+    val showBar = showChrome && (md3 == null || md3.showBottomView)
+    val showStatus = showChrome && (md3 == null || md3.showStatusBar)
+    val dests = remember(md3) { md3?.let { md3Destinations(it) } ?: listOf("bookshelf", "explore", "rss", "my") }
+    val selectedKey = md3?.defaultHomePage?.takeIf { it in dests } ?: dests.firstOrNull() ?: "bookshelf"
+    val navIcons = dests.map { key ->
+        rememberAssetImage(store, theme.id, if (key == selectedKey) (nav["$key.selected"] ?: nav[key]) else nav[key])
+    }
+    val floating = md3 == null || md3.useFloatingBottomBar
+    val showTitle = md3 == null || md3.coverShowName
+    val showAuthor = md3 == null || md3.coverShowAuthor
+
+    BoxWithConstraints(
+        modifier.clip(RoundedCornerShape(cornerRadius))
+            .background(if (transparentBg) Color.Transparent else bg)
+    ) {
         val s = scaleOf(maxWidth.value)
+        val virtualH = if (s > 0f) maxHeight.value / s else 760f
+        if (transparentBg) {
+            Box(Modifier.fillMaxSize().background(wallpaperBrush(primary, surface, dark)))
+        }
         if (bgImage != null) {
             Image(
                 bitmap = bgImage, contentDescription = null, contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(), alpha = imageAlpha,
             )
         }
+        val coverRatio = 5f / 7f
+        val sidePad = 16f
+        val gap = 8f
+        val cellW = (360f - sidePad * 2 - gap * 2) / 3f
+        val coverH = cellW / coverRatio
+        val textH = (if (showTitle) 21f else 0f) + (if (showAuthor) 15f else 0f)
+        val barReserve = when {
+            !showBar -> 6f
+            floating -> 80f
+            else -> 64f
+        }
+        val topChrome = (if (showStatus) 26f else 0f) + 44f + 38f
+        val availGrid = (virtualH - topChrome - barReserve).coerceAtLeast(80f)
+        val rowH = coverH + textH + 4f
+        val rows = (((availGrid + gap) / (rowH + gap)).toInt()).coerceIn(1, maxRows.coerceIn(1, 3))
+
         Column(Modifier.fillMaxSize()) {
-            if (showChrome) StatusBarMock(onBg.copy(alpha = 0.88f), s)
-            // 顶栏：书架 + 搜索 + 更多
+            if (showStatus) StatusBarMock(onBg.copy(alpha = 0.88f), s)
+            // 顶栏
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = (16 * s).dp, vertical = (2 * s).dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -187,11 +287,12 @@ fun BookshelfMock(
                 Spacer(Modifier.width((14 * s).dp))
                 Icon(Icons.Default.MoreVert, contentDescription = null, tint = onBg.copy(alpha = 0.85f), modifier = Modifier.size((20 * s).dp))
             }
-            Spacer(Modifier.height((6 * s).dp))
+            Spacer(Modifier.height((5 * s).dp))
             // 搜索框
             Row(
                 Modifier.padding(horizontal = (16 * s).dp).fillMaxWidth().height((32 * s).dp)
-                    .clip(RoundedCornerShape((16 * s).dp)).background(surface.copy(alpha = 0.9f))
+                    .clip(RoundedCornerShape((16 * s).dp))
+                    .background(surface.copy(alpha = if (transparentBg) 0.72f else 0.9f))
                     .padding(horizontal = (12 * s).dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -200,26 +301,30 @@ fun BookshelfMock(
                 Text("搜索书名或作者", color = onVar, fontSize = (11 * s).sp, maxLines = 1)
             }
             Spacer(Modifier.height((10 * s).dp))
-            // 三列书封（两行，自适应剩余高度）
+            // 三列书封（5:7 比例，按可用高度决定行数）
             Column(
-                Modifier.fillMaxWidth().weight(1f).padding(horizontal = (14 * s).dp),
-                verticalArrangement = Arrangement.spacedBy((11 * s).dp),
+                Modifier.fillMaxWidth().padding(horizontal = (sidePad * s).dp),
+                verticalArrangement = Arrangement.spacedBy((gap * s).dp),
             ) {
-                for (row in 0 until 3) {
+                for (row in 0 until rows) {
                     Row(
-                        Modifier.fillMaxWidth().weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy((10 * s).dp),
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy((gap * s).dp),
                     ) {
                         for (col in 0..2) {
                             val idx = row * 3 + col
                             val cover = covers.getOrNull(idx)
-                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                            Column(Modifier.weight(1f)) {
                                 Box(
-                                    Modifier.fillMaxWidth().weight(1f)
-                                        .clip(RoundedCornerShape((6 * s).dp)).background(shelf)
+                                    Modifier.fillMaxWidth().aspectRatio(coverRatio)
+                                        .clip(RoundedCornerShape((4 * s).dp))
+                                        .background(shelf)
                                 ) {
                                     if (cover != null) {
-                                        Image(bitmap = cover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                        Image(
+                                            bitmap = cover, contentDescription = null,
+                                            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                                        )
                                     } else {
                                         Box(
                                             Modifier.fillMaxSize().background(
@@ -232,71 +337,225 @@ fun BookshelfMock(
                                             )
                                         )
                                         Text(
-                                            SAMPLE_TITLES[idx], color = Color.White, fontSize = (10.5f * s).sp,
-                                            fontWeight = FontWeight.Bold, lineHeight = (13 * s).sp,
-                                            modifier = Modifier.padding((7 * s).dp),
+                                            SAMPLE_TITLES[idx % SAMPLE_TITLES.size], color = Color.White,
+                                            fontSize = (10.5f * s).sp, fontWeight = FontWeight.Bold,
+                                            lineHeight = (13 * s).sp, modifier = Modifier.padding((7 * s).dp),
                                         )
                                     }
                                 }
-                                Spacer(Modifier.height((4 * s).dp))
-                                Text(
-                                    SAMPLE_TITLES[idx], color = onBg, fontSize = (11 * s).sp,
-                                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    SAMPLE_AUTHORS[idx], color = onVar, fontSize = (9.5f * s).sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
+                                if (showTitle) {
+                                    Spacer(Modifier.height((3 * s).dp))
+                                    Text(
+                                        SAMPLE_TITLES[idx % SAMPLE_TITLES.size], color = onBg, fontSize = (10.5f * s).sp,
+                                        fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (showAuthor) {
+                                    Text(
+                                        SAMPLE_AUTHORS[idx % SAMPLE_AUTHORS.size], color = onVar, fontSize = (9 * s).sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height((4 * s).dp))
-            // 底栏
-            if (showChrome) {
-                Row(
-                    Modifier.fillMaxWidth().background(barColor.copy(alpha = if (bgImage != null) 0.9f else 1f))
-                        .padding(vertical = (6 * s).dp, horizontal = (8 * s).dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        }
+        if (showBar) {
+            if (md3 != null) {
+                Md3BottomBar(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    style = md3,
+                    dests = dests,
+                    selectedKey = selectedKey,
+                    icons = navIcons,
+                    s = s,
+                    maxWidthDp = maxWidth.value,
+                    surface = surface,
+                    primary = primary,
+                    onSurface = onBg,
+                    onSurfaceVariant = onVar,
+                    dark = dark,
+                    glassy = bgImage != null || transparentBg || md3.liquidGlass,
+                )
+            } else {
+                GenericBottomBar(
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    dests = dests,
+                    selectedKey = selectedKey,
+                    icons = navIcons,
+                    s = s,
+                    barColor = barColor.copy(alpha = if (bgImage != null) 0.9f else 1f),
+                    primary = primary,
+                    onVar = onVar,
+                )
+            }
+        }
+    }
+}
+
+/** MD3 底栏：悬浮胶囊（液态玻璃）或普通底栏，标签按 labelVisibilityMode 显示。 */
+@Composable
+private fun Md3BottomBar(
+    modifier: Modifier,
+    style: Md3UiStyle,
+    dests: List<String>,
+    selectedKey: String,
+    icons: List<ImageBitmap?>,
+    s: Float,
+    maxWidthDp: Float,
+    surface: Color,
+    primary: Color,
+    onSurface: Color,
+    onSurfaceVariant: Color,
+    dark: Boolean,
+    glassy: Boolean,
+) {
+    val n = dests.size.coerceAtLeast(1)
+    val showLabel = style.labelVisibilityMode != "unlabeled"
+    val alwaysLabel = style.labelVisibilityMode == "labeled"
+    val indicatorColor = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    val barBg = if (glassy) surface.copy(alpha = (style.bottomBarBlurAlpha / 100f).coerceIn(0.35f, 1f)) else surface
+    if (style.useFloatingBottomBar) {
+        val barWidthVirtual = (76f * n + 8f).coerceAtMost(360f - 32f)
+        val barW = ((maxWidthDp - 32f * s).coerceAtMost(barWidthVirtual * s)).coerceAtLeast(120f * s)
+        Row(
+            modifier.padding(bottom = (10 * s).dp)
+                .width(barW.dp).height((64 * s).dp)
+                .clip(RoundedCornerShape((32 * s).dp))
+                .background(barBg)
+                .border(
+                    (0.6f * s).dp,
+                    Color.White.copy(alpha = if (dark) 0.10f else 0.35f),
+                    RoundedCornerShape((32 * s).dp),
+                )
+                .padding(horizontal = (4 * s).dp, vertical = (4 * s).dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            dests.forEachIndexed { i, key ->
+                BarTab(
+                    key = key, icon = icons.getOrNull(i), selected = key == selectedKey,
+                    showLabel = showLabel && (alwaysLabel || key == selectedKey),
+                    s = s, indicatorColor = indicatorColor, primary = primary,
+                    onSurface = onSurface, onSurfaceVariant = onSurfaceVariant, floating = true,
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier.fillMaxWidth().height((58 * s).dp)
+                .background(barBg.copy(alpha = (style.bottomBarOpacity / 100f).coerceIn(0.3f, 1f))),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            dests.forEachIndexed { i, key ->
+                BarTab(
+                    key = key, icon = icons.getOrNull(i), selected = key == selectedKey,
+                    showLabel = showLabel && (alwaysLabel || key == selectedKey),
+                    s = s, indicatorColor = indicatorColor, primary = primary,
+                    onSurface = onSurface, onSurfaceVariant = onSurfaceVariant, floating = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.BarTab(
+    key: String,
+    icon: ImageBitmap?,
+    selected: Boolean,
+    showLabel: Boolean,
+    s: Float,
+    indicatorColor: Color,
+    primary: Color,
+    onSurface: Color,
+    onSurfaceVariant: Color,
+    floating: Boolean,
+) {
+    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+        if (selected) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = ((if (floating) 2f else 8f) * s).dp, vertical = ((if (floating) 3f else 5f) * s).dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(((if (floating) 28f else 14f) * s).dp))
+                    .background(if (floating) indicatorColor else primary.copy(alpha = 0.14f))
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            val iconSize = (if (floating) 23f else 21f) * s
+            if (icon != null) {
+                Image(
+                    bitmap = icon, contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(iconSize.dp),
+                )
+            } else {
+                Icon(
+                    fallbackNavIcon(key), contentDescription = null,
+                    tint = if (selected) onSurface else onSurfaceVariant,
+                    modifier = Modifier.size(iconSize.dp),
+                )
+            }
+            if (showLabel) {
+                Spacer(Modifier.height((1 * s).dp))
+                Text(
+                    NAV_LABELS[key] ?: key, color = if (selected) onSurface else onSurfaceVariant,
+                    fontSize = (9.5f * s).sp,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1, softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+/** 非 MD3 来源（Reeden / ARC / Readingo）的书架底栏：平铺，图标优先用主题自带资源。 */
+@Composable
+private fun GenericBottomBar(
+    modifier: Modifier,
+    dests: List<String>,
+    selectedKey: String,
+    icons: List<ImageBitmap?>,
+    s: Float,
+    barColor: Color,
+    primary: Color,
+    onVar: Color,
+) {
+    Row(
+        modifier.fillMaxWidth().background(barColor)
+            .padding(vertical = (6 * s).dp, horizontal = (8 * s).dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        dests.forEachIndexed { i, key ->
+            val selected = key == selectedKey
+            val tint = if (selected) primary else onVar
+            val icon = icons.getOrNull(i)
+            Column(
+                Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy((2 * s).dp),
+            ) {
+                Box(
+                    Modifier.width((44 * s).dp).height((24 * s).dp)
+                        .clip(RoundedCornerShape((12 * s).dp))
+                        .background(if (selected) primary.copy(alpha = 0.16f) else Color.Transparent),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    val items = listOf(
-                        Triple("书架", navShelf, Icons.Default.Home),
-                        Triple("发现", navExplore, Icons.Default.Search),
-                        Triple("订阅", navRss, Icons.Default.Notifications),
-                        Triple("我的", navMy, Icons.Default.Person),
-                    )
-                    items.forEachIndexed { i, (label, icon, fallback) ->
-                        val selected = i == 0
-                        val tint = if (selected) primary else onVar
-                        Column(
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy((2 * s).dp),
-                        ) {
-                            Box(
-                                Modifier.width((44 * s).dp).height((24 * s).dp)
-                                    .clip(RoundedCornerShape((12 * s).dp))
-                                    .background(if (selected) primary.copy(alpha = 0.16f) else Color.Transparent),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (icon != null) {
-                                    Image(
-                                        bitmap = icon, contentDescription = null, contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size((18 * s).dp),
-                                    )
-                                } else {
-                                    Icon(fallback, contentDescription = null, tint = tint, modifier = Modifier.size((18 * s).dp))
-                                }
-                            }
-                            Text(
-                                label, color = tint, fontSize = (9.5f * s).sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1, softWrap = false,
-                            )
-                        }
+                    if (icon != null) {
+                        Image(
+                            bitmap = icon, contentDescription = null, contentScale = ContentScale.Fit,
+                            modifier = Modifier.size((18 * s).dp),
+                        )
+                    } else {
+                        Icon(fallbackNavIcon(key), contentDescription = null, tint = tint, modifier = Modifier.size((18 * s).dp))
                     }
                 }
+                Text(
+                    NAV_LABELS[key] ?: key, color = tint, fontSize = (9.5f * s).sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1, softWrap = false,
+                )
             }
         }
     }
@@ -315,7 +574,9 @@ fun ReaderMock(
     val appMode: ModeColors = if (dark) theme.dark else theme.light
     val mode: ReaderMode = reader?.let { if (dark) it.dark else it.light }
         ?: ReaderMode(bgColor = appMode.background, textColor = appMode.onBackground, accentColor = appMode.primary)
-    val bg = (mode.bgColor ?: appMode.background).toComposeColor(if (dark) Color(0xFF121212) else Color(0xFFF2EFE9))
+    val bgColorParsed = mode.bgColor?.let { ColorUtils.parse(it) }
+    val transparent = appMode.backgroundTransparent && bgColorParsed == null
+    val bg = if (transparent) Color.Transparent else (mode.bgColor ?: appMode.background).toComposeColor(if (dark) Color(0xFF121212) else Color(0xFFF2EFE9))
     val text = (mode.textColor ?: appMode.onBackground).toComposeColor(Color(0xFF333333))
     val accent = (mode.accentColor ?: appMode.primary).toComposeColor(Color(0xFF8A5A00))
     val bgImage = rememberAssetImage(store, theme.id, mode.bgImage)
@@ -344,6 +605,8 @@ fun ReaderMock(
     val underlineMode = reader?.underlineMode ?: 0
     val letterSpacingEm = (reader?.letterSpacing ?: 0f).coerceIn(0f, 0.3f)
     val lineHeightSp = fontSize * 1.2f + lineSpacing
+    val surface = appMode.surface.toComposeColor(Color(0xFFE8E4DC))
+    val primary = appMode.primary.toComposeColor(Color(0xFF6750A4))
 
     val paras = listOf(
         "傍晚的时候，云层压得很低，远处的山脊像被人用淡墨轻轻描过一遍。他合上书，听见屋檐下的风铃响了两声，又慢慢安静下来。",
@@ -356,6 +619,9 @@ fun ReaderMock(
 
     BoxWithConstraints(modifier.clip(RoundedCornerShape(cornerRadius)).background(bg)) {
         val s = scaleOf(maxWidth.value)
+        if (transparent) {
+            Box(Modifier.fillMaxSize().background(wallpaperBrush(primary, surface, dark)))
+        }
         if (bgImage != null) {
             Image(
                 bitmap = bgImage, contentDescription = null, contentScale = ContentScale.Crop,
@@ -401,10 +667,7 @@ fun ReaderMock(
                             withStyle(
                                 SpanStyle(
                                     color = accent,
-                                    textDecoration = when (underlineMode) {
-                                        1 -> TextDecoration.Underline
-                                        else -> null
-                                    },
+                                    textDecoration = if (underlineMode == 1) TextDecoration.Underline else null,
                                 )
                             ) { append(mark) }
                             append(p.substring(at + mark.length))
