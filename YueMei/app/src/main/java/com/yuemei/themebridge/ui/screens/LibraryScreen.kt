@@ -95,15 +95,17 @@ fun LibraryScreen(
     var confirmDelete by remember { mutableStateOf(false) }
 
     val filters = listOf("全部", "收藏", "MD3", "ARC", "Reeden", "Readingo")
-    val filtered = themes.filter { t ->
-        val matchFilter = when (filter) {
-            "全部" -> true
-            "收藏" -> t.favorite
-            else -> t.source.short == filter
-        }
+    val filtered = remember(themes, query, filter) {
         val q = query.trim()
-        matchFilter && (q.isEmpty() || t.name.contains(q, true) || t.author.contains(q, true) ||
-            t.sourceFormat.contains(q, true) || t.tags.any { it.contains(q, true) })
+        themes.filter { t ->
+            val matchFilter = when (filter) {
+                "全部" -> true
+                "收藏" -> t.favorite
+                else -> t.source.short == filter
+            }
+            matchFilter && (q.isEmpty() || t.name.contains(q, true) || t.author.contains(q, true) ||
+                t.sourceFormat.contains(q, true) || t.tags.any { it.contains(q, true) })
+        }
     }
     // 主题被删/筛选变化后清掉不存在的选中项
     val validSelected = selected.filter { id -> themes.any { it.id == id } }.toSet()

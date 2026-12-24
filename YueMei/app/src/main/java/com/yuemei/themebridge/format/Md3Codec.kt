@@ -209,6 +209,13 @@ object Md3Codec {
             }
         }
 
+        // 字体兜底：manifest.assets 没写标准 font.app 键，但包内带了字体文件
+        if (font == null) {
+            val fontEntry = assets.entries.firstOrNull { (k, v) -> k.contains("font", true) && isFontBytes(v, k) }
+                ?: assets.entries.firstOrNull { (_, v) -> isFontBytes(v, null) }
+            if (fontEntry != null) font = sink.save("font", fontEntry.value, ".ttf")
+        }
+
         // 配置里记录了路径但没内嵌对应资源时提示用户
         val missingLight = root.str("bgImageLight")?.isNotBlank() == true && bgLight == null
         val missingDark = root.str("bgImageDark")?.isNotBlank() == true && bgDark == null
@@ -251,6 +258,19 @@ object Md3Codec {
         )
     }
 
+    /** 按文件头/扩展名判断是不是字体文件（ttf / otf / ttc / woff）。 */
+    fun isFontBytes(bytes: ByteArray, name: String?): Boolean {
+        if (bytes.size < 12) return false
+        val ext = name?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        if (ext in setOf("ttf", "otf", "ttc", "woff", "woff2")) return true
+        fun tag(i: Int) = ((bytes[i].toInt() and 0xFF) shl 24) or ((bytes[i + 1].toInt() and 0xFF) shl 16) or
+            ((bytes[i + 2].toInt() and 0xFF) shl 8) or (bytes[i + 3].toInt() and 0xFF)
+        return when (tag(0)) {
+            0x00010000, 0x4F54544F, 0x74727565, 0x74797031, 0x74746366 -> true // ttf / OTTO / true / typ1 / ttcf
+            else -> false
+        }
+    }
+
     /** 旧版单文件 JSON：资源以 base64 放在 "assets" 对象里。 */
     fun decodeLegacyJson(rootIn: JSONObject, fallbackName: String, ctx: DecodeContext): UnifiedTheme {
         val root = if (isMd3Obfuscated(rootIn) && !isMd3Json(rootIn)) deobfuscate(rootIn) else rootIn
@@ -291,6 +311,12 @@ object Md3Codec {
         }
         if (!assets.containsKey("background.dark")) {
             manifest.obj("assets")?.str("background.night")?.let { p -> findEntry(p)?.let { assets["background.dark"] = it } }
+        }
+        // 包内带了字体文件但 manifest.assets 没登记（或用了别的键名）时兜底识别
+        if (!assets.containsKey("font.app") && !assets.containsKey("appFontPath")) {
+            entries.entries.firstOrNull { (k, v) ->
+                !k.startsWith("__MACOSX/") && !k.endsWith(".json") && isFontBytes(v, k)
+            }?.let { assets["font.app"] = it.value }
         }
         val notes = ArrayList<String>()
         val presence = manifest.obj("modePresence")
@@ -446,6 +472,13 @@ object Md3Codec {
             if (bytes != null) {
                 val ext = fontName.substringAfterLast('.', "").takeIf { it.isNotEmpty() }?.let { ".$it" } ?: ".ttf"
                 font = sink.save("font", bytes, ext)
+            }
+        }
+        if (font == null) {
+            val entry = assets.entries.firstOrNull { (k, v) -> isFontBytes(v, k) }
+            if (entry != null) {
+                val ext = entry.key.substringAfterLast('.', "").takeIf { it.lowercase() in setOf("ttf", "otf", "ttc", "woff", "woff2") }?.let { ".$it" } ?: ".ttf"
+                font = sink.save("font", entry.value, ext)
             }
         }
         return UnifiedTheme(

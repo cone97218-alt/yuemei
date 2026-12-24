@@ -117,6 +117,15 @@ class ThemeStore(context: Context) {
         return f.takeIf { it.isFile }
     }
 
+    /** 主题目录里的字体文件（assets.font 为空时兜底查找）。 */
+    fun findFontFile(id: String): File? {
+        val dir = dirFor(id)
+        if (!dir.isDirectory) return null
+        return dir.listFiles()?.firstOrNull { f ->
+            f.isFile && f.name.substringAfterLast('.', "").lowercase() in setOf("ttf", "otf", "ttc")
+        }
+    }
+
     @Synchronized
     fun deleteThemeDir(id: String) {
         val dir = dirFor(id)

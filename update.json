@@ -1,14 +1,14 @@
 {
-  "versionCode": 21,
-  "versionName": "1.13.1",
+  "versionCode": 22,
+  "versionName": "1.14.0",
   "publishedAt": "2026-12-24",
-  "notes": "【底栏图标对齐】MD3 悬浮底栏图标固定在正中，文字贴底显示，切换选中项时图标不再上下移动。\n【封面循环复用】预览封面不足时按 MD3 实际行为循环显示（8 张封面铺 9 格会复用前面的封面），不再留空位。\n【透明封面】封面图不再垫底色，透明背景封面在预览中保持透明。\n【字体预览】预览会加载主题携带的字体文件，书架与阅读页的文字都按主题字体渲染。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.13.1.apk",
+  "notes": "【底栏按 MD3 实际对齐】选中项显示文字时图标与文字整组一起上浮（按 MD3 的 24dp 图标 + 11/16sp 标签居中计算，约 8dp），不再溢出，其他项图标居中。\n【书名与作者】预览不再显示作者名；书名按 MD3 的封面设置决定是否显示（转换出来的主题默认只显示封面）。\n【字体预览加强】字体识别增加兜底：manifest 未登记字体键、排版包内附带字体、主题目录里存在字体文件时都会加载并应用到书架与阅读预览。\n【性能】封面/底栏图标按 1/4 采样解码，命中图片缓存时不再启动协程，主题库筛选结果记忆化，减少滚动与刷新时的重复计算。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.14.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.13.1.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.13.1.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.13.1.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.13.1/yuemei-1.13.1.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.14.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.14.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.14.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.14.0/yuemei-1.14.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

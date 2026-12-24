@@ -103,4 +103,41 @@ class Md3BundleTest {
         assertEquals(29, md3.topBarBlurRadius)
         assertEquals(73, md3.topBarBlurAlpha)
     }
+
+    @Test
+    fun md3Decode_readsFontAsset() {
+        val manifest = JSONObject()
+            .put("name", "字体测试")
+            .put("config", JSONObject().put("themeBackgroundColor", 0xFFFAF9F6.toInt()))
+            .put("assets", JSONObject().put("font.app", "assets/fonts/app.ttf"))
+        val zip = ZipUtils.zip(
+            mapOf(
+                "manifest.json" to manifest.toString().toByteArray(),
+                "assets/fonts/app.ttf" to ByteArray(64) { 1 },
+            )
+        )
+        val saved = HashMap<String, String>()
+        val ctx = DecodeContext(newId = { "id1" }, sinkFor = { AssetSink { key, bytes, ext -> saved[key] = (bytes.size.toString() + (ext ?: "")); key + (ext ?: "") } })
+        val theme = Md3Codec.decodeZip(ZipUtils.unzip(zip), "fallback", ctx).first()
+        assertEquals("font.ttf", theme.assets.font)
+        assertEquals("64.ttf", saved["font"])
+    }
+
+    @Test
+    fun md3Decode_detectsUnmappedFontEntry() {
+        val manifest = JSONObject()
+            .put("name", "字体兜底")
+            .put("config", JSONObject().put("themeBackgroundColor", 0xFFFAF9F6.toInt()))
+            .put("assets", JSONObject())
+        val fontBytes = ByteArray(64).also { it[0] = 0; it[1] = 1; it[2] = 0; it[3] = 0 }
+        val zip = ZipUtils.zip(
+            mapOf(
+                "manifest.json" to manifest.toString().toByteArray(),
+                "assets/fonts/app.ttf" to fontBytes,
+            )
+        )
+        val ctx = DecodeContext(newId = { "id1" }, sinkFor = { AssetSink { key, _, ext -> key + (ext ?: "") } })
+        val theme = Md3Codec.decodeZip(ZipUtils.unzip(zip), "fallback", ctx).first()
+        assertEquals("font.ttf", theme.assets.font)
+    }
 }

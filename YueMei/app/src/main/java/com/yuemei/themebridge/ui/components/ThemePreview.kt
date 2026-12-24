@@ -77,7 +77,7 @@ fun String?.toComposeColor(fallback: Color = Color(0xFF888888)): Color {
 
 /** 预览图片内存缓存，避免列表滚动时反复解码同一张图。 */
 private object PreviewBitmaps {
-    private val cache = object : android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    private val cache = object : android.util.LruCache<String, Bitmap>(32 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
@@ -89,22 +89,20 @@ private object PreviewBitmaps {
 
 /** 异步从主题资源目录读取图片（带内存缓存与按文件信息失效）。 */
 @Composable
-fun rememberAssetImage(store: ThemeStore, themeId: String, assetName: String?): ImageBitmap? {
+fun rememberAssetImage(store: ThemeStore, themeId: String, assetName: String?, sampleSize: Int = 2): ImageBitmap? {
     val file = remember(themeId, assetName) { store.assetFile(themeId, assetName) }
-    val key = remember(file) { file?.let { "${it.absolutePath}:${it.lastModified()}:${it.length()}" } }
+    val key = remember(file, sampleSize) { file?.let { "${it.absolutePath}:${it.lastModified()}:${it.length()}:$sampleSize" } }
     val cached = remember(key) { key?.let { PreviewBitmaps.get(it) }?.asImageBitmap() }
-    val bitmap by produceState<ImageBitmap?>(initialValue = cached, key) {
+    // 命中缓存直接返回，不再启动协程
+    if (cached != null) return cached
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, key) {
         if (key == null || file == null) {
             value = null
             return@produceState
         }
-        if (cached != null) {
-            value = cached
-            return@produceState
-        }
         val decoded = withContext(Dispatchers.IO) {
             runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize.coerceAtLeast(1) }
                 BitmapFactory.decodeFile(file.absolutePath, opts)
             }.getOrNull()
         }
@@ -129,7 +127,7 @@ private object PreviewFonts {
 /** 读取主题携带的字体文件并转成 Compose FontFamily（预览用）。 */
 @Composable
 fun rememberThemeFont(store: ThemeStore, themeId: String, fontName: String?): FontFamily? {
-    val file = remember(themeId, fontName) { store.assetFile(themeId, fontName) }
+    val file = remember(themeId, fontName) { store.assetFile(themeId, fontName) ?: store.findFontFile(themeId) }
     val key = remember(file) { file?.let { "${it.absolutePath}:${it.lastModified()}:${it.length()}" } }
     val family by produceState<FontFamily?>(initialValue = null, key) {
         if (key == null || file == null) {
@@ -144,7 +142,6 @@ fun rememberThemeFont(store: ThemeStore, themeId: String, fontName: String?): Fo
 }
 
 private val SAMPLE_TITLES = listOf("山海旧事", "长夜将明", "风从谷底来", "北岛手记", "人间草木", "归途", "夜航船", "南山南", "小镇来信")
-private val SAMPLE_AUTHORS = listOf("沈砚", "林见秋", "周行", "苏白", "陈一鸣", "佚名", "顾青", "叶舟", "陈默")
 
 private val NAV_LABELS = mapOf(
     "home" to "首页", "bookshelf" to "书架", "explore" to "发现", "rss" to "订阅", "my" to "我的",
@@ -261,7 +258,7 @@ fun BookshelfMock(
     val bgImage = rememberAssetImage(store, theme.id, if (dark) theme.assets.bgDark else theme.assets.bgLight)
     val imageAlpha = ((theme.containerBgOpacity ?: 100) / 100f).coerceIn(0f, 1f)
     val coverNames = (if (dark) theme.assets.coverDark.ifEmpty { theme.assets.coverLight } else theme.assets.coverLight.ifEmpty { theme.assets.coverDark }).take(9)
-    val covers = coverNames.map { name -> rememberAssetImage(store, theme.id, name) }
+    val covers = coverNames.map { name -> rememberAssetImage(store, theme.id, name, sampleSize = 4) }
     val nav = theme.assets.navIcons
     val fontFamily = rememberThemeFont(store, theme.id, theme.assets.font)
 
@@ -270,11 +267,15 @@ fun BookshelfMock(
     val dests = remember(md3) { md3?.let { md3Destinations(it) } ?: listOf("bookshelf", "explore", "rss", "my") }
     val selectedKey = md3?.defaultHomePage?.takeIf { it in dests } ?: dests.firstOrNull() ?: "bookshelf"
     val navIcons = dests.map { key ->
-        rememberAssetImage(store, theme.id, if (key == selectedKey) (nav["$key.selected"] ?: nav[key]) else nav[key])
+        rememberAssetImage(
+            store, theme.id,
+            if (key == selectedKey) (nav["$key.selected"] ?: nav[key]) else nav[key],
+            sampleSize = 4,
+        )
     }
     val floating = md3 == null || md3.useFloatingBottomBar
+    // 书名按 MD3 设置显示；作者一律不显示
     val showTitle = md3 == null || md3.coverShowName
-    val showAuthor = md3 == null || md3.coverShowAuthor
 
     BoxWithConstraints(
         modifier.clip(RoundedCornerShape(cornerRadius))
@@ -296,7 +297,7 @@ fun BookshelfMock(
         val gap = 8f
         val cellW = (360f - sidePad * 2 - gap * 2) / 3f
         val coverH = cellW / coverRatio
-        val textH = (if (showTitle) 21f else 0f) + (if (showAuthor) 15f else 0f)
+        val textH = if (showTitle) 21f else 0f
         val barReserve = when {
             !showBar -> 6f
             floating -> 80f
@@ -384,12 +385,6 @@ fun BookshelfMock(
                                         SAMPLE_TITLES[idx % SAMPLE_TITLES.size], color = onBg, fontSize = (10.5f * s).sp,
                                         fontWeight = FontWeight.Medium, fontFamily = fontFamily,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (showAuthor) {
-                                    Text(
-                                        SAMPLE_AUTHORS[idx % SAMPLE_AUTHORS.size], color = onVar, fontSize = (9 * s).sp,
-                                        fontFamily = fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -525,30 +520,35 @@ private fun RowScope.BarTab(
                     .background(if (floating) indicatorColor else primary.copy(alpha = 0.14f))
             )
         }
-        // 图标始终固定在底栏正中；文字贴着底栏下缘显示，切换选中项时图标不会上下移动
-        val iconSize = (if (floating) 22f else 21f) * s
-        if (icon != null) {
-            Image(
-                bitmap = icon, contentDescription = null, contentScale = ContentScale.Fit,
-                modifier = Modifier.size(iconSize.dp),
-            )
-        } else {
-            Icon(
-                fallbackNavIcon(key), contentDescription = null,
-                tint = if (selected) onSurface else onSurfaceVariant,
-                modifier = Modifier.size(iconSize.dp),
-            )
-        }
-        if (showLabel) {
-            Text(
-                NAV_LABELS[key] ?: key, color = if (selected) onSurface else onSurfaceVariant,
-                fontSize = (9.2f * s).sp,
-                lineHeight = (11 * s).sp,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                fontFamily = fontFamily,
-                maxLines = 1, softWrap = false,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = (4 * s).dp),
-            )
+        // 按 MD3 实际布局：图标 + 文字作为一组垂直居中；选中项出现文字时整组一起向上浮动约 8dp
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            val iconSize = (if (floating) 24f else 22f) * s
+            if (icon != null) {
+                Image(
+                    bitmap = icon, contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(iconSize.dp),
+                )
+            } else {
+                Icon(
+                    fallbackNavIcon(key), contentDescription = null,
+                    tint = if (selected) onSurface else onSurfaceVariant,
+                    modifier = Modifier.size(iconSize.dp),
+                )
+            }
+            if (showLabel) {
+                Spacer(Modifier.height((1 * s).dp))
+                Text(
+                    NAV_LABELS[key] ?: key, color = if (selected) onSurface else onSurfaceVariant,
+                    fontSize = (11 * s).sp,
+                    lineHeight = (16 * s).sp,
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                    fontFamily = fontFamily,
+                    maxLines = 1, softWrap = false,
+                )
+            }
         }
     }
 }
