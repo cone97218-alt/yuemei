@@ -93,7 +93,7 @@ fun InboxScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Caption("支持 MD3 / ARC / Reeden 主题包与 Readingo 截图；其他 App 里「分享 → 阅美」也可以")
+                Caption("支持 MD3 / ARC / Reeden 主题包、Readingo 主题包（.rgshare / .rgshare2）与截图；其他 App 里「分享 → 阅美」也可以")
             }
         }
 

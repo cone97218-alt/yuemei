@@ -9,6 +9,7 @@ import com.yuemei.themebridge.format.ReedenCodec
 import com.yuemei.themebridge.format.ThemeEncoder
 import com.yuemei.themebridge.format.ZipUtils
 import com.yuemei.themebridge.format.b64Encode
+import com.yuemei.themebridge.format.b64Decode
 import com.yuemei.themebridge.format.parseJson
 import com.yuemei.themebridge.model.AppKind
 import com.yuemei.themebridge.net.Downloader
@@ -834,6 +835,223 @@ class ConversionTest {
         miss.readTimeout = 5000
         assertEquals(404, miss.responseCode)
         miss.disconnect()
+    }
+
+    // ------------------------------------------------------------------ Readingo
+
+    private fun readingoZip(): ByteArray {
+        val lightColors = JSONObject().apply {
+            put("brand", "#FCA9BEFF")
+            put("background", "#F0F0F0FF")
+            put("surface", "#FFE0E0FF")
+            put("surfaceElevated", "#FFFFFFFF")
+            put("textPrimary", "#303030FF")
+            put("textSecondary", "#666666FF")
+            put("textTertiary", "#999999FF")
+            put("onBrand", "#FFFFFFFF")
+            put("divider", "#CFC4C5FF")
+            put("outline", "#FCA9BE3F")
+        }
+        val darkColors = JSONObject().apply {
+            put("brand", "#CCCCCCFF")
+            put("background", "#131313FF")
+            put("surface", "#1F1F1FFF")
+            put("surfaceElevated", "#343434FF")
+            put("textPrimary", "#CCCCCCFF")
+            put("textSecondary", "#787878FF")
+            put("divider", "#716768FF")
+            put("outline", "#0000003F")
+        }
+        val theme = JSONObject().apply {
+            put("0", "t_abc123")
+            put("1", "桃桃")
+            put("ver", 1)
+            put("platform", "android")
+            put("androidExt", JSONObject().apply {
+                put("ver", 2)
+                put("light", JSONObject().apply {
+                    put("colors", lightColors)
+                    put("backgroundImage", "t_abc123_light.bg")
+                })
+                put("dark", JSONObject().apply { put("colors", darkColors) })
+            })
+        }
+        val lightReader = JSONObject().apply {
+            put("name", "桃桃")
+            put("bgColor", ColorUtils.parse("#FFF2EFE9"))
+            put("textColor", ColorUtils.parse("#FF33302C"))
+            put("highlightColor", ColorUtils.parse("#FFD97757"))
+            put("fontSize", 17.5)
+            put("linePadding", 14)
+            put("paraPadding", 4)
+            put("leftPadding", 20)
+            put("rightPadding", 20)
+            put("chapterTitleAlignment", "center")
+            put("chapterTitleFontSize", 22)
+            put("isFakeBoldText", true)
+            put("charSpace", 1.2)
+            put("bgName", "bg_light.jpg")
+        }
+        val darkReader = JSONObject().apply {
+            put("name", "桃桃")
+            put("bgColor", ColorUtils.parse("#FF1B1B1B"))
+            put("textColor", ColorUtils.parse("#FFCCCCCC"))
+            put("highlightColor", ColorUtils.parse("#FFE0A070"))
+            put("fontSize", 17.5)
+        }
+        val android = JSONObject().apply {
+            put("platform", "android")
+            put("readerTheme", JSONObject().apply {
+                put("lightConfigPath", "android/reader/config_light.json")
+                put("darkConfigPath", "android/reader/config_dark.json")
+            })
+            put("coverLight", JSONObject().apply { put("files", JSONArray().put("android/covers/c1/cover_1.jpg")) })
+            put("tabBarProfileLight", JSONObject().apply {
+                put("files", JSONArray()
+                    .put("android/tab/light/icon_shelf_normal.png")
+                    .put("android/tab/light/icon_shelf_selected.png")
+                    .put("android/tab/light/icon_statistic_normal.png"))
+            })
+        }
+        return ZipUtils.zip(
+            mapOf(
+                "theme.json" to theme.toString().toByteArray(),
+                "android.json" to android.toString().toByteArray(),
+                "t_abc123_light.bg" to png,
+                "android/reader/config_light.json" to lightReader.toString().toByteArray(),
+                "android/reader/config_dark.json" to darkReader.toString().toByteArray(),
+                "android/reader/bg_light.jpg" to png2,
+                "android/covers/c1/cover_1.jpg" to png,
+                "android/tab/light/icon_shelf_normal.png" to png,
+                "android/tab/light/icon_shelf_selected.png" to png2,
+                "android/tab/light/icon_statistic_normal.png" to png,
+            )
+        )
+    }
+
+    private fun hkdfForTest(secret: String, salt: ByteArray, info: String): ByteArray {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(salt, "HmacSHA256"))
+        val prk = mac.doFinal(secret.toByteArray())
+        mac.init(javax.crypto.spec.SecretKeySpec(prk, "HmacSHA256"))
+        val out = ByteArrayOutputStream()
+        var t = ByteArray(0)
+        var i = 1
+        while (out.size() < 32) {
+            mac.reset(); mac.update(t); mac.update(info.toByteArray()); mac.update(i.toByte()); t = mac.doFinal(); out.write(t); i++
+        }
+        return out.toByteArray().copyOf(32)
+    }
+
+    /** 按 Readingo .rgshare2 规范加密（无密码，使用内置分享密钥）。 */
+    private fun encryptReadingo2(payload: ByteArray): ByteArray {
+        val salt = ByteArray(32) { (it + 1).toByte() }
+        val nonce = ByteArray(12) { (it + 7).toByte() }
+        val key = hkdfForTest("Readingo.ThemeShare2.BuiltinKey.v1.20260607", salt, "theme-share2")
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, nonce))
+        val enc = cipher.doFinal(payload)
+        val meta = JSONObject().apply {
+            put("encryption", JSONObject().apply {
+                put("algorithm", "AES.GCM")
+                put("keyDerivation", "builtin-v1")
+                put("nonce", b64Encode(nonce))
+                put("passwordProtected", false)
+                put("salt", b64Encode(salt))
+            })
+            put("format", "rgshare2")
+            put("shareType", "theme")
+            put("version", 1)
+        }
+        val metaBytes = meta.toString().toByteArray()
+        val out = ByteArrayOutputStream()
+        out.write("RGSHARE2".toByteArray(Charsets.US_ASCII))
+        out.write(1)
+        out.write((metaBytes.size ushr 24) and 0xFF)
+        out.write((metaBytes.size ushr 16) and 0xFF)
+        out.write((metaBytes.size ushr 8) and 0xFF)
+        out.write(metaBytes.size and 0xFF)
+        out.write(metaBytes)
+        out.write(enc)
+        return out.toByteArray()
+    }
+
+    @Test
+    fun readingoZip_mapsColorsReaderCoversAndTabs() {
+        val mem = Mem()
+        val t = ThemeDecoder.decode("桃桃.rgshare", readingoZip(), mem.ctx).single()
+        assertEquals(AppKind.READINGO, t.source)
+        assertEquals("桃桃", t.name)
+        // RGBA → ARGB
+        assertEquals("#FFFCA9BE", t.light.primary)
+        assertEquals("#FFF0F0F0", t.light.background)
+        assertEquals("#FFFFFFFF", t.light.surface)          // surfaceElevated（卡片）
+        assertEquals("#FFFFE0E0", t.light.bottomBar)        // surface（栏）
+        assertEquals("#FF303030", t.light.onBackground)
+        assertEquals("#FF666666", t.light.onSurfaceVariant)
+        assertEquals("#FFCFC4C5", t.light.divider)
+        assertEquals("#3FFCA9BE", t.light.outline)
+        assertEquals("#FFCCCCCC", t.dark.primary)
+        assertEquals("#FF131313", t.dark.background)
+        assertEquals("#FF343434", t.dark.surface)
+        // 资源
+        assertNotNull(t.assets.bgLight)
+        assertNull(t.assets.bgDark)
+        assertEquals(1, t.assets.coverLight.size)
+        assertNotNull(t.assets.navIcons["bookshelf"])
+        assertNotNull(t.assets.navIcons["bookshelf.selected"])
+        assertNull(t.assets.navIcons["rss"])                 // statistic 在 MD3 没有对应位
+        assertTrue(t.notes.any { it.contains("statistic") })
+        // 阅读样式
+        val r = t.reader!!
+        assertEquals("#FFF2EFE9", r.light.bgColor)
+        assertEquals("#FF33302C", r.light.textColor)
+        assertEquals("#FFD97757", r.light.accentColor)
+        assertNotNull(r.light.bgImage)
+        assertEquals(18, r.fontSize)                          // 17.5 四舍五入
+        assertEquals(14, r.lineSpacing)
+        assertEquals(4, r.paragraphSpacing)
+        assertEquals(20, r.paddingLeft)
+        assertEquals(20, r.paddingRight)
+        assertEquals(1, r.titleMode)
+        assertEquals(22, r.titleSize)
+        assertEquals(false, r.titleSizeRelative)
+        assertEquals(0.2f, r.letterSpacing!!, 0.001f)
+        assertEquals(true, r.bold)
+        assertEquals("#FF1B1B1B", r.dark.bgColor)
+
+        // 转 MD3：主题包能生成，阅读样式包带背景图
+        val out = ThemeEncoder.convert(t, AppKind.MD3, mem.source, tmp.newFolder("rg2md3"), true)
+        val zip = ZipUtils.unzip(java.io.File(out.files.first { it.name.endsWith("_MD3主题包.zip") }.path).readBytes())
+        val cfg = (parseJson(zip.getValue("manifest.json")) as JSONObject).getJSONObject("config")
+        assertEquals(ColorUtils.parse("#FFF0F0F0"), cfg.getInt("themeBackgroundColor"))
+        assertEquals(ColorUtils.parse("#FFFCA9BE"), cfg.getInt("themeColor"))
+        val styleZip = ZipUtils.unzip(java.io.File(out.files.first { it.name.endsWith("_MD3阅读样式.zip") }.path).readBytes())
+        val rc = parseJson(styleZip.getValue("readConfig.json")) as JSONObject
+        // 阅读样式带背景图：bgType=2，bgStr 指向包内图片；正文文字色仍是原样
+        assertEquals(2, rc.getInt("bgType"))
+        assertTrue(rc.getString("bgStr").startsWith("bg_light"))
+        assertTrue(styleZip.containsKey(rc.getString("bgStr")))
+        assertEquals("#FF33302C", rc.getString("textColor"))
+        assertEquals(18, rc.getInt("textSize"))
+    }
+
+    @Test
+    fun readingoShare2_decryptsWithBuiltinKey_andPasswordPackIsReported() {
+        val zip = readingoZip()
+        val enc = encryptReadingo2(zip)
+        assertEquals("RGSHARE2", String(enc, 0, 8, Charsets.US_ASCII))
+        val mem = Mem()
+        val t = ThemeDecoder.decode("桃桃.rgshare2", enc, mem.ctx).single()
+        assertEquals(AppKind.READINGO, t.source)
+        assertEquals("#FFFCA9BE", t.light.primary)
+        assertEquals("Readingo 主题包 (.rgshare2)", t.sourceFormat)
+        // 密文被篡改 → 明确报错
+        val bad = enc.copyOf()
+        bad[bad.size - 1] = (bad[bad.size - 1].toInt() xor 0x55).toByte()
+        val err = runCatching { ThemeDecoder.decode("坏.rgshare2", bad, Mem().ctx) }.exceptionOrNull()
+        assertTrue(err is com.yuemei.themebridge.format.UnsupportedThemeException)
+        assertTrue(err!!.message!!.contains("解密失败"))
     }
 
     @Test

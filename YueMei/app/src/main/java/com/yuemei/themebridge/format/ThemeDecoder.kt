@@ -29,6 +29,8 @@ object ThemeDecoder {
                 throw UnsupportedThemeException("这是 Reeden 的私有加密主题包（RED10），无法解析。请在 Reeden 里把主题重新导出为普通 .red 包再导入")
             }
         }
+        // 1.5 Readingo 加密分享包（RGSHARE2；明文 .rgshare 就是 zip，走下面的 zip 分支）
+        if (ReadingoCodec.isShare2(bytes)) return ReadingoCodec.decode(fileName, bytes, fallback, ctx)
         // 2. gzip JSON
         if (ZipUtils.isGzip(bytes)) return decodeJsonBytes(ZipUtils.gunzip(bytes), fallback, ctx)
         // 3. zip 主题包
@@ -66,6 +68,10 @@ object ThemeDecoder {
                 }
                 if (ArcCodec.isArcPackage(root) || root.has("config")) {
                     val themes = ArcCodec.decodeZip(entries, fallback, ctx)
+                    if (themes.isNotEmpty()) return themes
+                }
+                if (ReadingoCodec.isReadingoThemeJson(root)) {
+                    val themes = ReadingoCodec.decodeZip(entries, fallback, ctx, "Readingo 主题包 (.rgshare / .zip)")
                     if (themes.isNotEmpty()) return themes
                 }
             }
