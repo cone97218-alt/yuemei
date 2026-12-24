@@ -2,7 +2,7 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.5.0，约 9.3 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.6.0，约 9.3 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - 样例主题：[samples/](samples/)
@@ -52,8 +52,9 @@ App 主题库右上角有一个刷新按钮：
 └─ update.json             在线更新清单
 ```
 
-## 当前版本要点（v1.5.0）
+## 当前版本要点（v1.6.0）
 
+- v1.6.0：MD3 输出默认观感对齐成熟转换工具（悬浮液态玻璃底栏、标准顶栏、模糊半径 29/10、底栏不透明度 94、渐进模糊常开）；底栏图标缺选中态时按主色自动生成。
 - v1.5.0：新增 Readingo 主题包导入（`.rgshare2` 解密、`.rgshare` / zip：配色、背景图、阅读样式、封面、底栏图标）。
 - v1.4.1：修复更新下载后文件被误删（同名时先删目标再跳过改名）导致「已下载完成（0 B）」且无法安装的问题，并加回归测试。
 - v1.4.0：修复更新下载/安装（内部目录 + ClipData 授权 + 安装器兜底 + 弹窗内/系统 Toast 报错）；去掉假导入的「一键导入配色」，保留真正可用的「一键导入阅读样式」并新增「打开 MD3」；ARC 导出改为单文件 `_ARC主题配色.json`（日+夜自动切换）；阅读样式包支持打包字体；MD3 containerOpacity 往返。

@@ -42,7 +42,6 @@ object ThemeEncoder {
     private fun md3Config(theme: UnifiedTheme): JSONObject {
         val l = theme.light
         val d = theme.dark
-        val hasBg = theme.assets.bgLight != null || theme.assets.bgDark != null
         val o = JSONObject()
         o.put("appTheme", "12")            // 12 = Custom（自定义配色）
         o.put("themeMode", "0")            // 0 = 跟随系统（日/夜自动切换）
@@ -82,22 +81,23 @@ object ThemeEncoder {
         o.put("baseCardBorderWidth", 1f)
         o.put("baseCardBorderColor", if (theme.cardBorder) color(theme.cardBorderColor ?: l.outline) else 0)
         o.put("baseCardBorderColorNight", if (theme.cardBorder) color(theme.cardBorderColor ?: d.outline) else 0)
-        o.put("disableSplicedColumnGroupCornerRadius", false)
+        o.put("disableSplicedColumnGroupCornerRadius", true)
         o.put("enableItemDivider", l.divider != null)
         o.put("itemDividerWidth", 1f)
         o.put("itemDividerLength", 80f)
         o.put("itemDividerColor", color(l.divider))
-        // 有背景图的主题：顶栏/底栏开启毛玻璃（半透明栏色 + 模糊），和 Reeden 的半透明栏观感一致。
+        // 顶栏/底栏毛玻璃默认开启（对齐成熟转换工具的调校：顶栏 29、底栏 10、底栏不透明度 94），
+        // 有背景图时透出背景，没有背景图时就是带一点模糊的纯色栏。
         // 顶栏开启模糊后由 blurAlpha 决定着色强度；底栏容器色 = 栏色 × bottomBarOpacity，再叠一层模糊着色。
-        o.put("enableBlur", hasBg)
-        o.put("enableProgressiveBlur", hasBg)
-        o.put("topBarBlurRadius", 24)
-        o.put("bottomBarBlurRadius", 8)
+        o.put("enableBlur", true)
+        o.put("enableProgressiveBlur", true)
+        o.put("topBarBlurRadius", 29)
+        o.put("bottomBarBlurRadius", 10)
         o.put("topBarBlurAlpha", 73)
         o.put("bottomBarBlurAlpha", 40)
         o.put("bottomBarLensRadius", 24f)
         o.put("topBarOpacity", 100)
-        o.put("bottomBarOpacity", if (hasBg) 35 else 100)
+        o.put("bottomBarOpacity", 94)
         o.put("enableCustomTagColors", false)
         o.put("bookshelfCardColor", color(l.shelf))
         o.put("bookshelfCardColorDark", color(d.shelf))
@@ -108,8 +108,8 @@ object ThemeEncoder {
         o.put("swipeAnimation", true)
         o.put("showBottomView", true)
         o.put("usePagerTopBar", false)
-        o.put("useFloatingBottomBar", false)
-        o.put("useFloatingBottomBarLiquidGlass", false)
+        o.put("useFloatingBottomBar", true)
+        o.put("useFloatingBottomBarLiquidGlass", true)
         o.put("tabletInterface", "auto")
         o.put("labelVisibilityMode", "auto")
         o.put("defaultHomePage", "bookshelf")
@@ -125,7 +125,7 @@ object ThemeEncoder {
         o.put("navIconRssSelected", "")
         o.put("navIconMySelected", "")
         o.put("useMiuixMonet", false)
-        o.put("useFlexibleTopAppBar", true)
+        o.put("useFlexibleTopAppBar", false)
         o.put("topBarButtonStyle", "tonal")
         o.put("mergeTopBarActions", false)
         o.put("mochiTopBarLiquidGlass", true)
@@ -165,6 +165,28 @@ object ThemeEncoder {
         o.put("coverInfoOrientation", "0")
         return o
     }
+
+    /**
+     * 用 [accent] 按 [alpha] 透明度给图标整体叠色（保留原 alpha 形状），返回 PNG。
+     * 依赖 android.graphics，JVM 单元测试里不可用时会返回 null（调用方跳过即可）。
+     */
+    private fun tintImage(bytes: ByteArray, accent: Int, alpha: Float): ByteArray? = runCatching {
+        val src = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+        val out = android.graphics.Bitmap.createBitmap(src.width, src.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawBitmap(src, 0f, 0f, null)
+        val paint = android.graphics.Paint().apply {
+            color = accent
+            this.alpha = (255 * alpha).coerceIn(0f, 1f).toInt()
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+        }
+        canvas.drawRect(0f, 0f, src.width.toFloat(), src.height.toFloat(), paint)
+        val bos = java.io.ByteArrayOutputStream()
+        out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+        out.recycle()
+        src.recycle()
+        bos.toByteArray()
+    }.getOrNull()
 
     private val MD3_NAV_EXPORT = listOf(
         "home" to "navIconHome", "bookshelf" to "navIconBookshelf", "explore" to "navIconExplore",
@@ -219,6 +241,19 @@ object ThemeEncoder {
         for ((key, _) in MD3_NAV_EXPORT) {
             val entry = "assets/navigation/" + key.replace('.', '-')
             putAsset("navigation.$key", entry, a.navIcons[key])
+        }
+        // 源主题只有普通态图标、没有选中态时，用主题主色叠一层（32% 透明度）生成选中态图标，
+        // 避免 MD3 里选中/未选中长得一模一样（或直接缺图）。
+        val accent = color(theme.light.primary)
+        for ((key, _) in MD3_NAV_EXPORT) {
+            if (!key.endsWith(".selected")) continue
+            if (assetMap.has("navigation.$key")) continue
+            val baseKey = key.removeSuffix(".selected")
+            val normal = a.navIcons[baseKey]?.let { assets.load(it) } ?: continue
+            val tinted = tintImage(normal, accent, 0.32f) ?: continue
+            val path = "assets/navigation/" + key.replace('.', '-') + ".png"
+            entries[path] = tinted
+            assetMap.put("navigation.$key", path)
         }
         putAsset("font.app", "assets/fonts/app", a.font)
 
@@ -537,9 +572,7 @@ object ThemeEncoder {
                     }
                 }
                 notes.add("自定义配色需要 Android 12 及以上")
-                if (theme.assets.bgLight != null || theme.assets.bgDark != null) {
-                    notes.add("顶栏/底栏已开启毛玻璃（半透明栏色 + 模糊），可在 MD3 的顶栏/底栏设置里调模糊强度与底栏不透明度")
-                }
+                notes.add("顶栏/底栏已开启毛玻璃与悬浮胶囊底栏；可在 MD3 的主题设置里调模糊强度、底栏不透明度，或切回普通底栏")
                 if (theme.assets.navIcons.isEmpty()) notes.add("原主题没有导航图标，底栏使用 MD3 默认图标")
             }
             AppKind.ARC -> {

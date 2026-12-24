@@ -17,6 +17,7 @@ import com.yuemei.themebridge.net.LocalShareServer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -124,10 +125,15 @@ class ConversionTest {
         assertEquals(ColorUtils.parse("#FFE3EDDD"), cfg.getInt("secondaryThemeColor"))
         assertEquals(ColorUtils.parse("#FF2F3A2E"), cfg.getInt("primaryTextColor"))
         assertEquals(ColorUtils.parse("#FFFAFFF7"), cfg.getInt("labelContainerColor"))
-        // 带背景图的主题开启顶/底栏毛玻璃
+        // 顶/底栏毛玻璃、悬浮胶囊底栏、标准顶栏（对齐成熟转换工具的默认观感）
         assertTrue(cfg.getBoolean("enableBlur"))
         assertTrue(cfg.getBoolean("enableProgressiveBlur"))
-        assertEquals(35, cfg.getInt("bottomBarOpacity"))
+        assertEquals(29, cfg.getInt("topBarBlurRadius"))
+        assertEquals(10, cfg.getInt("bottomBarBlurRadius"))
+        assertEquals(94, cfg.getInt("bottomBarOpacity"))
+        assertTrue(cfg.getBoolean("useFloatingBottomBar"))
+        assertTrue(cfg.getBoolean("useFloatingBottomBarLiquidGlass"))
+        assertFalse(cfg.getBoolean("useFlexibleTopAppBar"))
         assertTrue(ColorUtils.isDark(cfg.getInt("themeBackgroundColorNight")))
         val assetMap = manifest.getJSONObject("assets")
         val bgPath = assetMap.getString("background.light")
@@ -231,7 +237,7 @@ class ConversionTest {
         assertEquals(ColorUtils.parse("#FFE7E2D8"), cfg.getInt("secondaryThemeColor"))
         assertTrue(ColorUtils.isDark(cfg.getInt("secondaryThemeColorNight")))
         assertTrue(cfg.getBoolean("enableBlur"))
-        assertEquals(35, cfg.getInt("bottomBarOpacity"))
+        assertEquals(94, cfg.getInt("bottomBarOpacity"))
         assertTrue(entries.keys.any { it.startsWith("assets/container/large/light") })
     }
 
@@ -643,7 +649,7 @@ class ConversionTest {
         assertTrue(ColorUtils.isDark(cfg.getInt("secondaryThemeColorNight")))
         assertTrue(cfg.getBoolean("enableBlur"))
         assertTrue(cfg.getBoolean("enableProgressiveBlur"))
-        assertEquals(35, cfg.getInt("bottomBarOpacity"))
+        assertEquals(94, cfg.getInt("bottomBarOpacity"))
         assertEquals(ColorUtils.parse("#FF1C1917"), cfg.getInt("primaryTextColor"))
         assertEquals(ColorUtils.parse("#FF78716C"), cfg.getInt("secondaryTextColor"))
         assertEquals(ColorUtils.parse("#FFF0EDE6"), cfg.getInt("bookshelfCardColor"))
