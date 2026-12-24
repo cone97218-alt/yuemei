@@ -257,10 +257,7 @@ gradle -p YueMei testDebugUnitTest --offline
 - 网页版百度批量下载不可用（百度页面限制）；API 批量依赖登录态与账号权限（非会员大文件/限流可能失败，会给出具体错误）。
 - Readingo 只能截图取色，无法导出回 Readingo；ARC 阅读样式 `ReadBookConfig` 未单独解析，用配色近似。
 - 主题库标签/分组/备份、WebDAV 同步、多主题合集拆分界面、真机 UI 回归测试尚未做。
-- **候选新功能（待评估）**：扫描小红书等 App 下载的 Word 文档，提取其中的网盘链接（实现思路见下）。
-  - Android 11+ 无法直接读其他 App 的 `Android/data/` 目录；若文档落在公共 `Download/`、`Documents/` 或 MediaStore，可用 SAF 目录授权（`ACTION_OPEN_DOCUMENT_TREE` + 持久化 URI 权限）读取。
-  - `.docx` 本质是 zip，解压 `word/document.xml` 去标签即可拿全文；旧 `.doc` 是 OLE 二进制，可用 UTF-16LE/ASCII 字符串启发式提取。
-  - 提取文本后复用 `LinkParser.extract()` 识别网盘链接，列出结果一键加入收件箱/直接打开网盘目录；按修改时间增量扫描 + URL 去重。
+- **候选新功能（待实现，用户要求优先做方案 2 Shizuku）**：小红书 Word 文档网盘链接提取，详见第 13 节。
 
 ---
 
@@ -283,3 +280,101 @@ gradle -p YueMei testDebugUnitTest --offline
 | v1.16.2 | 28 | 内置网页下载不关页面+任务面板；WebChromeClient 修复 JS 弹窗空白条 |
 
 更详细的历史更新说明见根目录 `README.md`。
+
+---
+
+## 13. 候选新功能：小红书 Word 文档网盘链接提取
+
+### 13.1 背景与需求
+
+很多美化作者在小红书发 Word 文档（`.docx` / `.doc`），里面放网盘分享链接和提取码。小红书里预览不能直接复制，用户需要去文件管理器找到下载的文件、选 WPS 打开才能复制，很麻烦。目标：让阅美自动读到这些文档里的网盘链接，一键加入收件箱/打开网盘目录。
+
+两个额外难点（作者故意藏内容，必须处理）：
+1. **链接中间插汉字**（如 `pan.baidu.com/s/1abc中文def`）：需要跳过中文/空白字符，只保留 URL 合法字符拼回完整链接；提取码同理（`提 取 码：a 1 2 3` 这类也要归一化）。
+2. **同背景色文字 / 隐藏文字**（如白色字、`<w:vanish/>` 隐藏属性）：普通复制会漏掉，但 `.docx` 是 zip + XML，直接解析 `word/document.xml` 能拿到所有 run 的文字和属性（`<w:color w:val="FFFFFF"/>`、`<w:highlight>`、`<w:vanish/>`），可见文字和隐藏文字都要提取，按「提取码/密码/链接」上下文优先匹配。
+
+### 13.2 存储位置与 Android 限制
+
+- 小红书下载的 Word 通常在**自己的私有目录**：`/storage/emulated/0/Android/data/com.xingin.xhs/...`（具体子目录需真机确认，常见在 `files/`、`cache/`、`files/Download/` 下，用 `find` 按 `.doc`/`.docx` 后缀和修改时间搜）。
+- Android 11+ 分区存储：普通 App（包括申请 `MANAGE_EXTERNAL_STORAGE`）**无法访问其他 App 的 `Android/data/`**；SAF 文件选择器也会屏蔽该目录。所以"直接读私有目录"普通权限做不到。
+
+### 13.3 三种可行方案
+
+| 方案 | 做法 | 权限/门槛 | 体验 | 结论 |
+|---|---|---|---|---|
+| 方案 1：注册为 Word 打开方式 | 给阅美加 `.docx`/`.doc` 的 `ACTION_VIEW`（及 `ACTION_SEND` 分享）intent-filter；用户在小红书/文件管理器里「用其他应用打开 → 阅美」，系统通过 content URI 临时授权，阅美直接解析文档 | 零存储权限，最稳 | 每次要手动选一次「阅美」 | 必做兜底 |
+| 方案 2：Shizuku / ADB 增强（**用户想先试这个**） | 用户安装并启动 Shizuku（无线调试授权），App 以 shell 身份执行命令（`Shizuku.newProcess` 跑 `sh -c`），shell 可以读 `/sdcard/Android/data/`，于是能扫描小红书私有目录里最近的所有 Word 并批量列出链接 | 需装 Shizuku；**手机重启后 Shizuku 服务会停止，要重新用无线调试启动**（通常不用重新配对，打开无线调试点启动即可；Android 11+ 每次重启都要重新开启无线调试） | 最好：一键扫描全部文档 | 优先实现，带降级 |
+| 方案 3：Root | 直接以 root 读私有目录 | 仅 root 用户 | 最好 | 不作为主方案，Shizuku 不可用时可选探测 `su` |
+
+其他备选：公共目录（若某版本小红书存到 `Download/`）可用 SAF `ACTION_OPEN_DOCUMENT_TREE` 授权后扫描；但当前确认是私有目录，只作附带能力。
+
+### 13.4 方案 2 实现要点（Shizuku）
+
+- 依赖：`dev.rikka.shizuku:api` 与 `dev.rikka.shizuku:provider`（13.x，具体版本以当时 maven 可用为准）；Manifest 注册 `rikka.shizuku.ShizukuProvider`（authorities `${applicationId}.shizuku`）及 Shizuku 所需权限声明。
+- 权限：`Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED` 判断；否则 `Shizuku.requestPermission(requestCode)` + `addRequestPermissionResultListener` 处理结果；监听 `addBinderDeadListener`/`addBinderReceivedListener` 更新 UI 状态（Shizuku 未安装/未运行/已授权/已拒绝）。
+- 执行命令：`Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null)` 读 stdout/stderr；注意超时、取消、单引号转义路径。
+- 扫描命令建议：
+  - 先定位：`find /sdcard/Android/data/com.xingin.xhs -type f \( -iname '*.docx' -o -iname '*.doc' \) -mtime -30 2>/dev/null`（也可先 `ls` 常用子目录探测结构，避免全量遍历慢；限制结果数量如 200，按 mtime 倒序）。
+  - 读取文件：小文件可直接 `cat` 转 base64 传回（`base64` 在 Android toybox 可用），避免落临时文件权限问题；或复制到 App 可读目录（`/sdcard/Android/data/<our pkg>/...` 或 app cache）再读。注意二进制经 stdout 传输的编码与大小限制（docx 一般几十 KB～几 MB，可接受）。
+- 解析器（纯 Kotlin，放 `format/` 或新包 `word/`，可单测）：
+  - `.docx`：`ZipUtils.unzip` → 取 `word/document.xml`（及可选 `word/footnotes.xml`、`header*.xml`）→ 用轻量 XML 解析/正则提取所有 `<w:t>` 文本，同时记录 run 属性（color/highlight/vanish）；段落 `<w:p>` 之间加换行；XML 实体反转义。
+  - `.doc`：OLE 二进制，UTF-16LE 与 ASCII 字符串启发式提取（尽力而为，失败给提示）。
+  - 链接识别：复用 `LinkParser.extract()`，再对"插字"做归一化：定位网盘域名前缀（`pan.baidu.com/s/`、`pan.quark.cn/s/`、`pan.xunlei.com/s/`、`www.aliyundrive.com/s/`、`www.alipan.com/s/`、`cloud.189.cn/...`、`caiyun.139.com/...`、`115.com/s/`、`123pan.com/s/`、`lanzou*.com/...` 等），向后收集字符时跳过 CJK 与空白、只保留 URL 合法字符，遇到句末标点/换行停止；提取码：在"提取码/密码/访问码/口令"等关键词后取 4 位字母数字（允许中间夹空白/汉字）；隐藏文字优先作为提取码候选。
+  - 去重：按最终 URL 去重，保留来源文档名；同一文档同时给"原文片段"供用户核对。
+- UI：
+  - 收件箱页新增入口卡片「扫描小红书 Word 找链接」（或叫「Word 提取网盘链接」）；进入后显示 Shizuku 状态（未安装→引导去装/去启动；未授权→申请权限按钮；已授权→扫描按钮 + 目录/天数选项）。
+  - 扫描结果列表：文档名（时间）+ 识别出的链接/提取码（可复制），每条可「加入收件箱」/「直接浏览网盘」（复用 `openDriveBrowser`）；支持全选加入收件箱。
+  - 方案 1 作为兜底同时实现：`AndroidManifest.xml` 加 `.docx`/`.doc` 的 `ACTION_VIEW` 与 `ACTION_SEND` intent-filter，`MainActivity` 处理 `Intent` 的 `content://` URI，走同一套解析器，解析结果直接进收件箱/弹结果列表。
+  - 如果 Shizuku 不可用，提示可用方案 1（分享/用其他应用打开）或手动选公共目录（SAF）。
+- 测试：新增纯 Kotlin 单测覆盖：docx 正文提取（含隐藏 run/同色 run）、插汉字链接还原、提取码归一化、`.doc` 启发式、结果去重。
+- 发版：按第 3 节流程升 versionCode/versionName，`update.json` 写更新说明。
+
+### 13.5 实现提示词（给下一个 AI 工作室，可直接粘贴）
+
+见文末附录。
+
+---
+
+## 附录：给下一个 AI 的实现提示词（方案 2 Shizuku + 方案 1 兜底）
+
+```text
+你在接手 Android 项目「阅美（YueMei）」的开发。先读仓库根目录的 HANDOFF.md（开发交接文档）和 README.md，再动手。
+
+仓库：https://github.com/cone97218-alt/yuemei （分支 main，工程在 YueMei/，包名 com.yuemei.themebridge，Kotlin + Jetpack Compose，minSdk 26 / targetSdk 35）。当前版本 v1.16.2（versionCode 28）。
+
+【任务】新增功能：提取小红书下载的 Word 文档（.docx/.doc）里的网盘分享链接和提取码，让用户不用找文件用 WPS 打开复制。优先实现「方案 2：Shizuku 扫描小红书私有目录」，同时实现「方案 1：注册为 Word 打开方式」作为零权限兜底。
+
+【背景】
+- 小红书把 Word 存在自己的私有目录 /storage/emulated/0/Android/data/com.xingin.xhs/...（具体子目录用 find 搜 .doc/.docx 确认）。
+- Android 11+ 普通 App（含 MANAGE_EXTERNAL_STORAGE）不能读其他 App 的 Android/data；但 Shizuku 的 shell 身份（adb shell）可以读。
+- 用户明确想先试方案 2。Shizuku 需用户安装并启动（无线调试授权）；手机重启后 Shizuku 服务会停，需要重新用无线调试启动（不用重新配对）。
+- 作者会故意藏内容，必须处理：
+  1) 链接中间插汉字/空格（如 pan.baidu.com/s/1abc中文def），要跳过中文和空白、只保留 URL 合法字符拼回完整链接；提取码同理（"提 取 码：a 1 2 3"）。
+  2) 同背景色文字 / 隐藏文字（docx 里 <w:color w:val="FFFFFF"/>、<w:highlight>、<w:vanish/>），普通复制看不到，但直接解析 word/document.xml 能拿到；可见文字和隐藏文字都要提取，隐藏文字优先作为提取码候选。
+
+【必须遵守的项目约定】
+- 不要恢复已删除功能（普通转换、模板工坊、工具页、底部导航、内置样例）。
+- 复用现有代码：LinkParser（链接识别/提取码）、ZipUtils.unzip、ThemeRepository.importBytes、AppViewModel.openDriveBrowser、收件箱 UiState.inbox、DriveDialogs 的 UI 组件风格。
+- 错误提示用可读中文，不要出现 null；保持现有 UI 风格（Material3，主题库/收件箱同款卡片）。
+- 新增纯 Kotlin 解析逻辑放新文件（如 format/WordLinkExtractor.kt 或 word/ 包），并补 JVM 单测（现有 38 个测试必须继续全过）。
+- 构建/发版按 HANDOFF.md 第 3 节：gradle testDebugUnitTest assembleDebug --offline，APK 是 debug 签名；versionCode +1（29）、versionName 1.17.0；同步 dist/yuemei-1.17.0.apk、dist/yuemei-latest.apk、yuemei-latest.apk、update.json；commit + push + gh release。
+
+【实现要求】
+1. 解析器 WordLinkExtractor（纯 Kotlin，可单测）：
+   - .docx：解压取 word/document.xml（及 footnotes/header 可选），解析 <w:p>/<w:r>/<w:t> 文本，保留段落换行，XML 实体反转义；记录 run 属性（color/highlight/vanish）区分可见/隐藏文本；两套文本都参与链接/提取码识别。
+   - .doc：OLE 二进制用 UTF-16LE 与 ASCII 字符串启发式提取（尽力而为）。
+   - 链接识别复用 LinkParser.extract()，再做"插字"归一化：定位常见网盘域名前缀（百度/夸克/UC/迅雷/阿里/天翼/移动/115/123/蓝奏等），向后收集字符时跳过 CJK 与空白、只保留 URL 合法字符，遇句末标点/换行停止；提取码在"提取码/密码/访问码/口令"关键词后取 4 位字母数字（允许夹空白/汉字）；按最终 URL 去重，保留来源文档名和原文片段。
+   - 单测覆盖：普通 docx、隐藏/同色文字里的提取码、插汉字链接、提取码空格、.doc 启发式、去重。
+2. Shizuku 扫描（方案 2）：
+   - 接入 dev.rikka.shizuku:api 与 :provider（13.x，版本按 maven 实际可用），Manifest 注册 ShizukuProvider；处理未安装/未运行/未授权/已授权状态，申请权限、binder 死亡监听。
+   - 用 Shizuku.newProcess(arrayOf("sh","-c",cmd), null, null) 执行：先 find /sdcard/Android/data/com.xingin.xhs -type f \( -iname '*.docx' -o -iname '*.doc' \) -mtime -30 2>/dev/null（限制数量如 200，按 mtime 倒序；目录结构不确定时先 ls 探测）；读取文件用 base64 输出回传（或复制到可读目录），设超时、支持取消、正确转义路径。
+   - 扫描在 IO 协程执行，结果进 UiState；进度提示"正在扫描第 x/y 个文档"。
+3. UI：
+   - 收件箱页新增入口「扫描 Word 找链接」；页面显示 Shizuku 状态与引导（未安装→提示去装 Shizuku；未运行→提示开启无线调试启动；未授权→申请按钮；已授权→扫描按钮 + 天数选择）。
+   - 结果列表：文档名+时间、识别出的链接与提取码（可复制）、每条「加入收件箱」「直接浏览网盘」（复用 openDriveBrowser）；支持全选加入收件箱；无结果/失败有明确提示。
+   - Shizuku 不可用时提示可用方案 1 或手动选目录（SAF）。
+4. 方案 1 兜底：
+   - AndroidManifest 给 MainActivity 加 .docx/.doc 的 ACTION_VIEW 与 ACTION_SEND intent-filter（mime application/msword、application/vnd.openxmlformats-officedocument.wordprocessingml.document，以及 */* + 后缀判断）。
+   - MainActivity 处理 content:// URI（读字节走同一解析器），解析结果直接弹结果列表/加入收件箱。
+5. 完成后：跑测试、构建、发版、把新功能说明写进 HANDOFF.md 第 13 节（改为已实现并补充实际目录/用法）与 README 更新日志，然后汇报改动文件、测试结果、Release 链接。
+```
