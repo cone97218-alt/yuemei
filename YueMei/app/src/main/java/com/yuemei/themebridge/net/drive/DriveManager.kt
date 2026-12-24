@@ -58,6 +58,20 @@ object DriveManager {
         else -> null
     }
 
+    /** 根据 Cookie 判断某个网盘是否已登录。 */
+    fun loggedIn(kind: LinkKind, cs: CookieStore): Boolean = when (kind) {
+        LinkKind.BAIDU -> !cs.get("BDUSS").isNullOrBlank()
+        LinkKind.QUARK, LinkKind.UC -> !cs.get("__pus").isNullOrBlank() || !cs.get("kps").isNullOrBlank()
+        LinkKind.XUNLEI -> !cs.get("xluser-ssl").isNullOrBlank() || !cs.get("access_token").isNullOrBlank()
+        LinkKind.ALIYUN -> !cs.get("access_token").isNullOrBlank() || !cs.get("alipan_token").isNullOrBlank() || !cs.get("token").isNullOrBlank()
+        LinkKind.PAN115 -> !cs.get("UID").isNullOrBlank()
+        LinkKind.C189 -> !cs.get("JSESSIONID").isNullOrBlank()
+        else -> cs.allCookiesString().isNotBlank()
+    }
+
+    fun isLoggedIn(context: Context, kind: LinkKind): Boolean =
+        runCatching { loggedIn(kind, CookieVault.load(context.applicationContext, vaultKey(kind))) }.getOrDefault(false)
+
     fun newSession(context: Context, link: InboxLink, password: String? = null): ShareContext {
         val cookies = CookieVault.load(context, vaultKey(link.kind))
         val pwd = password ?: link.password ?: LinkParserLocal.passwordFromUrl(link.url) ?: ""

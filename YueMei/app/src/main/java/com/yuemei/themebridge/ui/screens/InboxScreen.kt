@@ -153,6 +153,7 @@ fun InboxScreen(
                     link = link,
                     busy = state.busy != null,
                     context = context,
+                    vm = vm,
                     onDownload = { vm.downloadAndImport(link) },
                     onBrowseDrive = { vm.openDriveBrowser(link, link.password) },
                     onWebViewDownload = { vm.openWebViewDownload(link.url, link.title, link.kind) },
@@ -170,6 +171,7 @@ private fun InboxCard(
     link: InboxLink,
     busy: Boolean,
     context: Context,
+    vm: AppViewModel,
     onDownload: () -> Unit,
     onBrowseDrive: () -> Unit,
     onWebViewDownload: () -> Unit,
@@ -246,8 +248,9 @@ private fun InboxCard(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val logged = vm.isLoggedIn(link.kind)
                     TonalButton(
-                        text = "登录", onClick = onLogin, enabled = !busy,
+                        text = if (logged) "已登录" else "登录", onClick = onLogin, enabled = !busy,
                         modifier = Modifier.weight(1f), height = 34.dp,
                     )
                     GhostButton(

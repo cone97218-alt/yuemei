@@ -120,6 +120,13 @@ data class DriveBrowserState(
     val downloadingId: String? = null,
     val downloadProgress: Float = 0f,
     val statusNote: String? = null,
+    val loggedIn: Boolean = false,
+    val batchMode: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
+    val batchRunning: Boolean = false,
+    val batchTotal: Int = 0,
+    val batchDone: Int = 0,
+    val batchCurrent: String? = null,
 )
 
 data class WebViewOverlayState(
@@ -355,6 +362,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 driveBrowser = DriveBrowserState(
                     link = link, password = pwd, title = link.title,
                     items = emptyList(), loading = true, error = null, statusNote = null,
+                    loggedIn = DriveManager.isLoggedIn(app, link.kind),
                 )
             )
         }
@@ -399,7 +407,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 driveBrowser = db.copy(
                     title = node.name,
                     folderStack = db.folderStack + (node.name to key),
-                    items = emptyList(), loading = true, error = null, statusNote = null,
+                    items = emptyList(), loading = true, error = null, statusNote = null, selectedIds = emptySet(),
                 )
             )
         }
@@ -427,7 +435,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         val key = newStack.last().second.ifBlank { null }
         val client = DriveManager.clientFor(app, db.link.kind) ?: return
         val session = currentShare(db.link, db.password)
-        _state.update { it.copy(driveBrowser = db.copy(title = newStack.last().first, folderStack = newStack, loading = true, items = emptyList())) }
+        _state.update { it.copy(driveBrowser = db.copy(title = newStack.last().first, folderStack = newStack, loading = true, items = emptyList(), selectedIds = emptySet())) }
         viewModelScope.launch {
             try {
                 val items = withContext(Dispatchers.IO) { client.list(session, key) }
@@ -451,19 +459,32 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         driveBrowser = it.driveBrowser?.copy(
-                            loading = false, items = emptyList(), error = e.message,
-                            statusNote = "可登录或使用网页下载",
+                            loading = false, error = e.message,
+                            statusNote = "点「登录」用手机号收验证码登录后重试",
+                            loggedIn = DriveManager.isLoggedIn(app, link.kind),
                         )
                     )
                 }
             }
             is WebViewTakeoverException -> {
-                _state.update {
-                    it.copy(
-                        driveBrowser = it.driveBrowser?.copy(loading = false, items = emptyList(), error = e.message),
-                    )
+                if (link.kind == LinkKind.BAIDU) {
+                    // 百度移动分享页只有“打开 App”引导，自动跳网页只会白屏；改为在弹窗里给出可操作提示
+                    _state.update {
+                        it.copy(
+                            driveBrowser = it.driveBrowser?.copy(
+                                loading = false, error = e.message ?: "百度网盘需要登录或验证",
+                                statusNote = "可点「登录」完成百度账号登录，或点「网页下载」手动下载",
+                            ),
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            driveBrowser = it.driveBrowser?.copy(loading = false, items = emptyList(), error = e.message),
+                        )
+                    }
+                    openWebViewDownload(e.webUrl, link.title, link.kind, e.message ?: "需要在内置网页完成下载")
                 }
-                openWebViewDownload(e.webUrl, link.title, link.kind, e.message ?: "需要在内置网页完成下载")
             }
             else -> {
                 _state.update {
@@ -493,7 +514,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 importFiles(listOf(file.name to bytes))
                 _state.update {
                     val cur = it.driveBrowser
-                    val updated = cur?.copy(downloadingId = null, downloadProgress = 1f, statusNote = "已导入：${file.name}")
+                    val updated = cur?.copy(
+                        downloadingId = null, downloadProgress = 1f, statusNote = "已导入：${file.name}",
+                        error = null, loggedIn = DriveManager.isLoggedIn(app, db.link.kind),
+                    )
                     it.copy(driveBrowser = updated)
                 }
             } catch (e: Exception) {
@@ -505,8 +529,11 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                     else -> {
                         _state.update {
                             it.copy(
-                                driveBrowser = it.driveBrowser?.copy(statusNote = null),
-                                message = "网盘下载失败：" + (e.message ?: "未知错误"),
+                                driveBrowser = it.driveBrowser?.copy(
+                                    statusNote = null,
+                                    error = e.message ?: "下载失败",
+                                    loggedIn = DriveManager.isLoggedIn(app, db.link.kind),
+                                ),
                             )
                         }
                     }
@@ -521,9 +548,132 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         else -> "${b}B"
     }
 
+    // ---------------------------------------------------------------- 批量下载
+
+    private var batchCancelled = false
+
+    fun toggleDriveBatchMode() {
+        val db = _state.value.driveBrowser ?: return
+        if (db.batchRunning) return
+        _state.update {
+            it.copy(driveBrowser = db.copy(batchMode = !db.batchMode, selectedIds = emptySet(), error = null))
+        }
+    }
+
+    fun toggleDriveSelection(id: String) {
+        val db = _state.value.driveBrowser ?: return
+        if (db.batchRunning) return
+        val next = if (id in db.selectedIds) db.selectedIds - id else db.selectedIds + id
+        _state.update { it.copy(driveBrowser = db.copy(selectedIds = next)) }
+    }
+
+    fun selectAllDriveFiles() {
+        val db = _state.value.driveBrowser ?: return
+        if (db.batchRunning) return
+        val files = db.items.filter { !it.isDir }.map { it.id }.toSet()
+        val next = if (db.selectedIds.containsAll(files) && files.isNotEmpty()) emptySet() else files
+        _state.update { it.copy(driveBrowser = db.copy(selectedIds = next)) }
+    }
+
+    fun cancelBatchDownload() {
+        batchCancelled = true
+        _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(statusNote = "正在停止…")) }
+    }
+
+    fun startBatchDownload() {
+        val db = _state.value.driveBrowser ?: return
+        if (db.batchRunning) return
+        val targets = db.items.filter { !it.isDir && it.id in db.selectedIds }
+        if (targets.isEmpty()) {
+            toast("请先勾选要下载的文件")
+            return
+        }
+        val client = DriveManager.clientFor(app, db.link.kind) ?: return
+        val session = currentShare(db.link, db.password)
+        batchCancelled = false
+        _state.update {
+            it.copy(
+                driveBrowser = db.copy(
+                    batchRunning = true, batchTotal = targets.size, batchDone = 0, batchCurrent = targets.first().name,
+                    downloadProgress = 0f, error = null, statusNote = "准备批量下载 ${targets.size} 个文件",
+                )
+            )
+        }
+        viewModelScope.launch {
+            val okNames = ArrayList<String>()
+            val failed = ArrayList<String>()
+            val destDir = File(repo.inboxDir, "netdisk")
+            var loginNeeded: String? = null
+            for ((index, node) in targets.withIndex()) {
+                if (batchCancelled) break
+                _state.update { st ->
+                    st.copy(
+                        driveBrowser = st.driveBrowser?.copy(
+                            batchCurrent = node.name, batchDone = index,
+                            statusNote = "正在下载 ${index + 1}/${targets.size}：${node.name}",
+                        )
+                    )
+                }
+                try {
+                    val file = withContext(Dispatchers.IO) {
+                        client.download(app, session, node, destDir) { done, total ->
+                            val pct = if (total > 0) done.toFloat() / total else 0f
+                            _state.update { st ->
+                                st.copy(
+                                    driveBrowser = st.driveBrowser?.copy(
+                                        downloadProgress = pct,
+                                        statusNote = "正在下载 ${index + 1}/${targets.size}：${node.name}（${formatSizeText(done)}${if (total > 0) " / " + formatSizeText(total) else ""}）",
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+                    withContext(Dispatchers.IO) {
+                        runCatching { repo.importBytes(file.name, bytes) }
+                            .onSuccess { okNames.add(file.name) }
+                            .onFailure { failed.add("${node.name}：${it.message ?: "解析失败"}") }
+                    }
+                } catch (e: Exception) {
+                    if (e is LoginRequiredException) {
+                        loginNeeded = e.message ?: "请先登录网盘账号"
+                        break
+                    }
+                    failed.add("${node.name}：${e.message ?: "下载失败"}")
+                }
+                _state.update { st -> st.copy(driveBrowser = st.driveBrowser?.copy(batchDone = index + 1)) }
+            }
+            val list = withContext(Dispatchers.IO) { repo.themes() }
+            val summary = buildString {
+                if (loginNeeded != null) {
+                    append(loginNeeded)
+                } else {
+                    if (batchCancelled) append("已停止；")
+                    append("批量下载完成：成功 ${okNames.size} 个")
+                    if (failed.isNotEmpty()) append("，失败 ${failed.size} 个（${failed.first().take(60)}）")
+                }
+            }
+            _state.update { st ->
+                st.copy(
+                    themes = list,
+                    driveBrowser = st.driveBrowser?.copy(
+                        batchRunning = false, batchCurrent = null, downloadProgress = 0f,
+                        selectedIds = emptySet(), batchMode = false,
+                        statusNote = summary,
+                        error = loginNeeded ?: if (failed.isNotEmpty() && okNames.isEmpty()) failed.first() else null,
+                        loggedIn = DriveManager.isLoggedIn(app, db.link.kind),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 当前网盘是否已登录（用于界面显示「已登录 / 登录」）。 */
+    fun isLoggedIn(kind: LinkKind): Boolean = DriveManager.isLoggedIn(app, kind)
+
     fun openNetdiskLogin(kind: LinkKind, returnLink: InboxLink? = null) {
         val url = DriveManager.loginUrlFor(kind)
-        val hint = if (kind == LinkKind.BAIDU) "用百度账号的短信验证码或密码登录，完成后点右上角「完成登录」" else "登录后点右上角「完成登录」"
+        val hint = if (kind == LinkKind.BAIDU) "用手机号收短信验证码登录百度账号，登录成功会自动完成" else "登录后点右上角「完成登录」"
         _state.update {
             it.copy(webViewOverlay = WebViewOverlayState(url, if (kind == LinkKind.BAIDU) "百度账号登录" else "登录", kind, forLogin = true, message = hint))
         }
@@ -563,6 +713,32 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 刷新当前网盘目录（保留所在文件夹）。 */
+    private fun reloadCurrentDriveFolder() {
+        val db = _state.value.driveBrowser ?: return
+        val client = DriveManager.clientFor(app, db.link.kind) ?: return
+        val session = currentShare(db.link, db.password)
+        val key = db.folderStack.lastOrNull()?.second?.ifBlank { null }
+        _state.update {
+            it.copy(
+                driveBrowser = db.copy(
+                    loading = true, error = null, statusNote = null,
+                    loggedIn = DriveManager.isLoggedIn(app, db.link.kind),
+                )
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val items = withContext(Dispatchers.IO) { client.list(session, key) }
+                _state.update { st ->
+                    st.copy(driveBrowser = st.driveBrowser?.copy(items = items, loading = false, error = null, loggedIn = DriveManager.isLoggedIn(app, db.link.kind)))
+                }
+            } catch (e: Exception) {
+                handleDriveError(db.link, db.password, e)
+            }
+        }
+    }
+
     /** 完成登录：同步 Cookie 并回到网盘浏览重试。 */
     fun finishWebViewLogin() {
         val ov = _state.value.webViewOverlay ?: return
@@ -573,10 +749,26 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
         }
         CookieVault.save(app, DriveManager.vaultKey(ov.kind), cs)
-        _state.update { it.copy(webViewOverlay = null, message = "已保存登录") }
+        val logged = DriveManager.loggedIn(ov.kind, cs)
+        _state.update { it.copy(webViewOverlay = null, message = if (logged) "已登录" else "已保存登录") }
         val cur = _state.value.driveBrowser
         if (cur != null && cur.link.kind == ov.kind) {
-            openDriveBrowser(cur.link, cur.password)
+            reloadCurrentDriveFolder()
+        }
+    }
+
+    /** 网页里检测到登录成功（拿到 BDUSS 等 Cookie）时自动调用：保存登录态并刷新。 */
+    fun onLoginDetected(kind: LinkKind) {
+        val cs = CookieVault.load(app, DriveManager.vaultKey(kind))
+        CookieVault.syncFromWebView("https://pan.baidu.com/", cs)
+        CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
+        CookieVault.syncFromWebView("https://baidu.com/", cs)
+        CookieVault.save(app, DriveManager.vaultKey(kind), cs)
+        _state.update { it.copy(webViewOverlay = null, message = "已登录") }
+        sysToast("已登录")
+        val cur = _state.value.driveBrowser
+        if (cur != null && cur.link.kind == kind) {
+            reloadCurrentDriveFolder()
         }
     }
 

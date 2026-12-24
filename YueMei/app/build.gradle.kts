@@ -13,8 +13,8 @@ android {
         applicationId = "com.yuemei.themebridge"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.14.1"
+        versionCode = 24
+        versionName = "1.15.0"
     }
 
     buildTypes {

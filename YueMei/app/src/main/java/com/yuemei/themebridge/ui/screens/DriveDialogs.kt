@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,13 +20,20 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -56,6 +66,7 @@ import com.yuemei.themebridge.AppViewModel
 import com.yuemei.themebridge.DriveBrowserState
 import com.yuemei.themebridge.UiState
 import com.yuemei.themebridge.model.LinkKind
+import com.yuemei.themebridge.net.drive.BROWSER_UA
 import com.yuemei.themebridge.net.drive.CookieVault
 import com.yuemei.themebridge.net.drive.DriveManager
 import com.yuemei.themebridge.net.drive.DriveNode
@@ -88,19 +99,23 @@ fun DriveBrowserHost(state: UiState, vm: AppViewModel) {
 
 @Composable
 private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
+    val busy = db.downloadingId != null || db.batchRunning
     Dialog(
-        onDismissRequest = { if (db.downloadingId == null) vm.closeDriveBrowser() },
+        onDismissRequest = { if (!busy) vm.closeDriveBrowser() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.88f),
+            modifier = Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.9f),
         ) {
-            Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.fillMaxSize().navigationBarsPadding().imePadding().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (db.folderStack.size > 1) {
-                        IconButton(onClick = { vm.goUpDriveFolder() }, enabled = db.downloadingId == null) {
+                        IconButton(onClick = { vm.goUpDriveFolder() }, enabled = !busy) {
                             Icon(Icons.Default.ArrowBack, contentDescription = "上一级")
                         }
                     }
@@ -108,7 +123,12 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                         Text(db.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Caption(db.folderStack.joinToString(" / ") { it.first })
                     }
-                    IconButton(onClick = { vm.closeDriveBrowser() }, enabled = db.downloadingId == null) {
+                    if (db.items.any { !it.isDir } && !db.batchRunning) {
+                        TextButton(onClick = { vm.toggleDriveBatchMode() }) {
+                            Text(if (db.batchMode) "完成" else "批量", fontSize = 12.sp)
+                        }
+                    }
+                    IconButton(onClick = { vm.closeDriveBrowser() }, enabled = !busy) {
                         Icon(Icons.Default.Close, contentDescription = "关闭")
                     }
                 }
@@ -120,35 +140,35 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                         onValueChange = { vm.updateDriveBrowserPassword(it) },
                         label = { Text("提取码", fontSize = 11.sp) },
                         singleLine = true,
-                        enabled = db.downloadingId == null,
+                        enabled = !busy,
                         modifier = Modifier.weight(1f),
                     )
-                    GhostButton(text = "验证", onClick = { vm.submitDriveBrowserPassword() }, enabled = !db.loading && db.downloadingId == null, height = 42.dp)
+                    GhostButton(text = "验证", onClick = { vm.submitDriveBrowserPassword() }, enabled = !db.loading && !busy, height = 42.dp)
                 }
 
                 // 备用操作栏
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     TonalButton(
-                        text = "登录",
+                        text = if (db.loggedIn) "已登录" else "登录",
                         onClick = { vm.openNetdiskLogin(db.link.kind, db.link) },
-                        enabled = db.downloadingId == null,
+                        enabled = !busy,
                         modifier = Modifier.weight(1f), height = 38.dp,
                     )
                     GhostButton(
                         text = "网页下载",
-                        onClick = {
-                            val curFolderWeb = if (db.folderStack.size > 1 && db.link.kind == LinkKind.BAIDU) db.link.url else db.link.url
-                            vm.openWebViewDownload(curFolderWeb, db.title, db.link.kind)
-                        },
-                        enabled = db.downloadingId == null,
+                        onClick = { vm.openWebViewDownload(db.link.url, db.title, db.link.kind) },
+                        enabled = !busy,
                         modifier = Modifier.weight(1.2f), height = 38.dp,
                     )
                     GhostButton(
                         text = "浏览器",
                         onClick = { vm.openBrowserUrl(db.link.url) },
-                        enabled = db.downloadingId == null,
+                        enabled = !busy,
                         height = 38.dp,
                     )
+                }
+                if (db.loggedIn) {
+                    Text("网盘账号已登录，可直接点文件下载", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                 }
 
                 db.error?.let {
@@ -156,6 +176,23 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                 }
                 db.statusNote?.let {
                     Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 17.sp)
+                }
+
+                if (db.batchRunning) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LinearProgressIndicator(
+                            progress = { if (db.batchTotal > 0) (db.batchDone + db.downloadProgress).coerceAtMost(db.batchTotal.toFloat()) / db.batchTotal else 0f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "已处理 ${db.batchDone}/${db.batchTotal}" + (db.batchCurrent?.let { " · $it" } ?: ""),
+                                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { vm.cancelBatchDownload() }) { Text("停止", fontSize = 12.sp) }
+                        }
+                    }
                 }
 
                 if (db.loading) {
@@ -171,11 +208,37 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
                         DriveNodeRow(
                             node = node,
                             downloading = db.downloadingId == node.id,
-                            anyDownloading = db.downloadingId != null,
+                            anyDownloading = busy,
                             progress = db.downloadProgress,
+                            batchMode = db.batchMode,
+                            selected = node.id in db.selectedIds,
                             onClick = {
-                                if (node.isDir) vm.enterDriveFolder(node) else vm.downloadDriveNode(node)
+                                when {
+                                    db.batchMode && !node.isDir -> vm.toggleDriveSelection(node.id)
+                                    node.isDir -> vm.enterDriveFolder(node)
+                                    !db.batchMode -> vm.downloadDriveNode(node)
+                                }
                             },
+                        )
+                    }
+                }
+
+                if (db.batchMode && !db.batchRunning) {
+                    val fileCount = db.items.count { !it.isDir }
+                    val allSelected = fileCount > 0 && db.items.filter { !it.isDir }.all { it.id in db.selectedIds }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        GhostButton(
+                            text = if (allSelected) "取消全选" else "全选 ($fileCount)",
+                            onClick = { vm.selectAllDriveFiles() },
+                            modifier = Modifier.weight(1f),
+                            height = 40.dp,
+                        )
+                        PrimaryButton(
+                            text = "下载所选 (${db.selectedIds.size})",
+                            onClick = { vm.startBatchDownload() },
+                            enabled = db.selectedIds.isNotEmpty(),
+                            modifier = Modifier.weight(1.6f),
+                            height = 40.dp,
                         )
                     }
                 }
@@ -185,15 +248,35 @@ private fun DriveBrowserDialog(db: DriveBrowserState, vm: AppViewModel) {
 }
 
 @Composable
-private fun DriveNodeRow(node: DriveNode, downloading: Boolean, anyDownloading: Boolean, progress: Float, onClick: () -> Unit) {
+private fun DriveNodeRow(
+    node: DriveNode,
+    downloading: Boolean,
+    anyDownloading: Boolean,
+    progress: Float,
+    batchMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier.fillMaxWidth().clickable(enabled = !anyDownloading) { onClick() },
+        modifier = Modifier.fillMaxWidth().clickable(enabled = !anyDownloading || batchMode) { onClick() },
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (batchMode && !node.isDir) {
+                    Box(
+                        Modifier.size(20.dp).clip(CircleShape)
+                            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            Icon(Icons.Default.Check, contentDescription = "已选", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(13.dp))
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 Surface(
                     color = if (node.isDir) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
                     shape = RoundedCornerShape(5.dp),
@@ -255,6 +338,35 @@ private fun WebViewOverlayDialog(
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var currentUrl by remember { mutableStateOf(initialUrl) }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val initiallyLogged = remember(kind, forLogin) { forLogin && DriveManager.isLoggedIn(appCtx, kind) }
+    var loggedIn by remember { mutableStateOf(initiallyLogged) }
+    // 已经登录过（用户主动点进来切换账号）时不自动关闭
+    var loginHandled by remember { mutableStateOf(initiallyLogged) }
+
+    // 登录模式：定时检查 Cookie，一旦检测到登录态（如百度 BDUSS）立即自动完成登录并关闭网页
+    LaunchedEffect(forLogin, kind) {
+        if (!forLogin || initiallyLogged) return@LaunchedEffect
+        while (!loginHandled) {
+            delay(800)
+            val wv = webViewRef ?: continue
+            val cs = CookieVault.load(wv.context, DriveManager.vaultKey(kind))
+            runCatching {
+                CookieVault.syncFromWebView(wv.url ?: currentUrl, cs)
+                if (kind == LinkKind.BAIDU) {
+                    CookieVault.syncFromWebView("https://pan.baidu.com/", cs)
+                    CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
+                }
+            }
+            if (DriveManager.loggedIn(kind, cs)) {
+                loggedIn = true
+                loginHandled = true
+                CookieVault.save(wv.context, DriveManager.vaultKey(kind), cs)
+                vm.onLoginDetected(kind)
+                break
+            }
+        }
+    }
 
     BackHandler {
         val wv = webViewRef
@@ -268,7 +380,7 @@ private fun WebViewOverlayDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -277,6 +389,16 @@ private fun WebViewOverlayDialog(
                         Icon(Icons.Default.Close, contentDescription = "关闭网页")
                     }
                     Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (forLogin && loggedIn) {
+                        Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(8.dp)) {
+                            Text(
+                                "已登录", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
                     TextButton(onClick = { vm.openBrowserUrl(currentUrl) }) { Text("浏览器", fontSize = 12.sp) }
                     PrimaryButton(
                         text = if (forLogin) "完成登录" else "保存Cookie返回",
@@ -343,7 +465,13 @@ private fun WebViewOverlayDialog(
                             databaseEnabled = true
                             useWideViewPort = true
                             loadWithOverviewMode = true
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            setSupportMultipleWindows(false)
                             mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            // 百度分享页的移动版只有“打开百度 App”广告；网页下载改用桌面 UA 才会出现真正的下载按钮
+                            if (kind == LinkKind.BAIDU && !forLogin) userAgentString = BROWSER_UA
                         }
                         wv.addJavascriptInterface(NetdiskJsBridge(bridge), "YmNetdiskBridge")
 
@@ -412,7 +540,18 @@ private fun WebViewOverlayDialog(
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 val u = request?.url?.toString() ?: return false
                                 if (!u.startsWith("http://") && !u.startsWith("https://")) {
-                                    // 不跳转网盘 App（让用户留在内置网页里直接下载）
+                                    // 不跳转网盘 App（让用户留在内置网页里）
+                                    return true
+                                }
+                                val uri = android.net.Uri.parse(u)
+                                val host = uri.host.orEmpty().lowercase()
+                                val path = uri.path.orEmpty().lowercase()
+                                // 百度：登录成功后不要加载桌面版网盘首页（会长时间白屏，登录态轮询会自动收尾）
+                                if (forLogin && kind == LinkKind.BAIDU && host.endsWith("baidu.com") && path.startsWith("/disk")) {
+                                    return true
+                                }
+                                // 百度：拦截“下载百度网盘 App”的引导地址
+                                if (kind == LinkKind.BAIDU && (path.endsWith(".apk") || (host.contains("pan.baidu.com") && path.startsWith("/download")))) {
                                     return true
                                 }
                                 return false

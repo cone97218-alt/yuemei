@@ -358,8 +358,8 @@ object DriveHttp {
         return try {
             val conn = URL(cand.url).openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = true
-            conn.connectTimeout = 12000
-            conn.readTimeout = 15000
+            conn.connectTimeout = 6000
+            conn.readTimeout = 8000
             conn.setRequestProperty("User-Agent", cand.userAgent)
             conn.setRequestProperty("Range", "bytes=0-1023")
             conn.setRequestProperty("Accept", "*/*")
@@ -398,8 +398,8 @@ object DriveHttp {
     ): File {
         val conn = URL(cand.url).openConnection() as HttpURLConnection
         conn.instanceFollowRedirects = true
-        conn.connectTimeout = 15000
-        conn.readTimeout = 90000
+        conn.connectTimeout = 10000
+        conn.readTimeout = 60000
         conn.setRequestProperty("User-Agent", cand.userAgent)
         conn.setRequestProperty("Accept", "*/*")
         cand.referer?.let { conn.setRequestProperty("Referer", it) }

@@ -2,11 +2,18 @@
 
 把 **开源阅读 MD3 / 阅读 ARC / Reeden / Readingo** 的美化互相转换的 Android App，重点是把 Reeden 等主题高质量地转成 **MD3（legado-with-MD3）** 主题包与阅读样式包；同时提供主题库预览、链接收件箱和 App 内检查更新。
 
-- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.14.1，约 9.7 MB）
+- 最新安装包：[dist/yuemei-latest.apk](dist/yuemei-latest.apk)（v1.15.0，约 9.7 MB）
 - 版本清单：[update.json](update.json)（App 的「检查更新」读的就是它）
 - 详细说明（格式调研、字段映射、工程结构、已知限制）：[YueMei/README.md](YueMei/README.md)
 - 样例主题：[samples/](samples/)
 
+
+## v1.15.0 更新
+
+- 百度登录：检测到登录态自动完成并提示「已登录」；网盘弹窗与导入页显示已登录状态。
+- 下载：未登录不再跳白屏网页而是提示登录；已登录优先临时转存下载并自动刷新 bdstoken；错误直接显示在弹窗内。
+- 批量下载：文件夹内「批量」→ 勾选/全选 →「下载所选」，逐个下载导入并显示进度，可停止。
+- 弹窗加上系统栏安全区；网页下载百度改桌面 UA 并拦截下载 App 的引导链接。
 
 ## v1.14.1 更新
 

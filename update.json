@@ -1,14 +1,14 @@
 {
-  "versionCode": 23,
-  "versionName": "1.14.1",
+  "versionCode": 24,
+  "versionName": "1.15.0",
   "publishedAt": "2026-12-24",
-  "notes": "【修复百度网盘登录】登录不再落到「百度 APP 一键登录」引导页，改为直接打开百度账号的短信验证码登录页（手机号+验证码），并支持在顶部切换「短信验证码登录 / 账号密码登录」。\n【百度登录页自动切换】若页面仍停留在百度 App 引导页，会自动尝试点击「短信验证码登录 / 账号密码登录 / 其他登录方式」入口。\n【Cookie 同步增强】百度登录完成后同时从 pan.baidu.com 与 passport.baidu.com 抓取 Cookie，确保 BDUSS 正确保存。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.14.1.apk",
+  "notes": "【百度登录自动完成】网页里一旦检测到登录成功（拿到 BDUSS）立即自动保存并关闭，提示「已登录」；登录页显示「已登录」标签；登录成功后不再加载桌面版网盘首页，避免长时间白屏。\n【已登录状态显示】网盘浏览弹窗与导入页链接卡片上的登录按钮会显示「已登录」；已登录时弹窗提示可直接点文件下载。\n【修复点击文件白屏/接口受限】未登录时不再自动跳到百度移动分享页（只会白屏/引导下载 App），改为在弹窗内提示先登录；已登录优先走「临时转存 → filemetas/locatedownload/PCS」下载，并自动刷新 bdstoken、兼容临时目录已存在、缩短探测超时提速；下载失败原因直接显示在弹窗里。\n【批量下载】文件夹内点「批量」→ 勾选或全选 →「下载所选」，逐个下载并自动导入主题库，显示进度、可随时停止，结束后汇总成功/失败数量。\n【界面显示修复】网盘浏览弹窗与内置网页加上系统导航栏/键盘安全区，底部按钮不再被遮挡；网页下载百度改用桌面 UA 并拦截「下载百度网盘 App」的引导链接与 apk。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.15.0.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.14.1.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.14.1.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.14.1.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.14.1/yuemei-1.14.1.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.15.0.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.15.0.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.15.0.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.15.0/yuemei-1.15.0.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }
