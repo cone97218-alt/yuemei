@@ -285,6 +285,10 @@ private fun WebViewOverlayDialog(
                             if (wv != null) {
                                 val cs = CookieVault.load(wv.context, DriveManager.vaultKey(kind))
                                 CookieVault.syncFromWebView(wv.url ?: currentUrl, cs)
+                                if (kind == LinkKind.BAIDU) {
+                                    CookieVault.syncFromWebView("https://pan.baidu.com/", cs)
+                                    CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
+                                }
                                 CookieVault.save(wv.context, DriveManager.vaultKey(kind), cs)
                             }
                             if (forLogin) vm.finishWebViewLogin() else vm.closeWebViewOverlay()
@@ -297,6 +301,26 @@ private fun WebViewOverlayDialog(
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp), lineHeight = 16.sp,
                 )
+                if (forLogin && kind == LinkKind.BAIDU) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GhostButton(
+                            text = "短信验证码登录",
+                            onClick = { webViewRef?.loadUrl(DriveManager.BAIDU_SMS_LOGIN) },
+                            modifier = Modifier.weight(1f),
+                            height = 32.dp,
+                        )
+                        GhostButton(
+                            text = "账号密码登录",
+                            onClick = { webViewRef?.loadUrl(DriveManager.BAIDU_PASSWORD_LOGIN) },
+                            modifier = Modifier.weight(1f),
+                            height = 32.dp,
+                        )
+                    }
+                }
 
                 val bridge = remember {
                     BridgeCallbacks { which, token ->
@@ -337,6 +361,33 @@ private fun WebViewOverlayDialog(
                                 if (url != null) {
                                     currentUrl = url
                                     vm.onOverlayPageFinished(url)
+                                    if (forLogin && kind == LinkKind.BAIDU) {
+                                        // 如果页面落在百度 App 一键登录引导页，自动切到短信验证码 / 账号登录
+                                        view?.evaluateJavascript(
+                                            """
+                                            (function(){
+                                              function trySwitch(){
+                                                try {
+                                                  if (location.pathname.indexOf('sms_login_new') >= 0 || location.pathname.indexOf('password_login') >= 0) return;
+                                                  var kws = ['短信验证码登录','账号密码登录','其他登录方式','其他方式登录','境内账号登录','账号登录','密码登录'];
+                                                  var els = document.querySelectorAll('a,span,div,button,li,p');
+                                                  for (var i=0;i<els.length;i++){
+                                                    var el = els[i];
+                                                    if (el.children.length > 2) continue;
+                                                    var t = (el.innerText || '').trim();
+                                                    if (!t || t.length > 14) continue;
+                                                    for (var j=0;j<kws.length;j++){
+                                                      if (t === kws[j] || t.indexOf(kws[j]) >= 0) { el.click(); return; }
+                                                    }
+                                                  }
+                                                } catch(e) {}
+                                              }
+                                              setTimeout(trySwitch, 600);
+                                              setTimeout(trySwitch, 1800);
+                                            })();
+                                            """.trimIndent(), null
+                                        )
+                                    }
                                     // 从 localStorage 尝试提取迅雷 / 阿里云盘 token
                                     view?.evaluateJavascript(
                                         """

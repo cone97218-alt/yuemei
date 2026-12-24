@@ -20,8 +20,16 @@ object DriveManager {
         else -> "misc"
     }
 
+    private const val BAIDU_LOGIN_REDIRECT = "https%3A%2F%2Fpan.baidu.com%2Fdisk%2Fmain"
+
+    /** 百度账号短信验证码登录页（直接进入手机号+验证码，不再落到百度 App 一键登录引导页）。 */
+    const val BAIDU_SMS_LOGIN = "https://wappass.baidu.com/passport/sms_login_new?tpl=mn&u=$BAIDU_LOGIN_REDIRECT"
+
+    /** 百度账号密码登录页（备用）。 */
+    const val BAIDU_PASSWORD_LOGIN = "https://wappass.baidu.com/passport/password_login?tpl=mn&u=$BAIDU_LOGIN_REDIRECT"
+
     fun loginUrlFor(kind: LinkKind): String = when (kind) {
-        LinkKind.BAIDU -> "https://passport.baidu.com/v2/?login&tpl=mn&u=https%3A%2F%2Fpan.baidu.com%2Fdisk%2Fmain"
+        LinkKind.BAIDU -> BAIDU_SMS_LOGIN
         LinkKind.QUARK -> "https://pan.quark.cn/"
         LinkKind.UC -> "https://drive.uc.cn/"
         LinkKind.XUNLEI -> "https://pan.xunlei.com/"

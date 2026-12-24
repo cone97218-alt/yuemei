@@ -1,14 +1,14 @@
 {
-  "versionCode": 22,
-  "versionName": "1.14.0",
+  "versionCode": 23,
+  "versionName": "1.14.1",
   "publishedAt": "2026-12-24",
-  "notes": "【底栏按 MD3 实际对齐】选中项显示文字时图标与文字整组一起上浮（按 MD3 的 24dp 图标 + 11/16sp 标签居中计算，约 8dp），不再溢出，其他项图标居中。\n【书名与作者】预览不再显示作者名；书名按 MD3 的封面设置决定是否显示（转换出来的主题默认只显示封面）。\n【字体预览加强】字体识别增加兜底：manifest 未登记字体键、排版包内附带字体、主题目录里存在字体文件时都会加载并应用到书架与阅读预览。\n【性能】封面/底栏图标按 1/4 采样解码，命中图片缓存时不再启动协程，主题库筛选结果记忆化，减少滚动与刷新时的重复计算。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.14.0.apk",
+  "notes": "【修复百度网盘登录】登录不再落到「百度 APP 一键登录」引导页，改为直接打开百度账号的短信验证码登录页（手机号+验证码），并支持在顶部切换「短信验证码登录 / 账号密码登录」。\n【百度登录页自动切换】若页面仍停留在百度 App 引导页，会自动尝试点击「短信验证码登录 / 账号密码登录 / 其他登录方式」入口。\n【Cookie 同步增强】百度登录完成后同时从 pan.baidu.com 与 passport.baidu.com 抓取 Cookie，确保 BDUSS 正确保存。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.14.1.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.14.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.14.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.14.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.14.0/yuemei-1.14.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.14.1.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.14.1.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.14.1.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.14.1/yuemei-1.14.1.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

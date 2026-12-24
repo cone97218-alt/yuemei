@@ -523,8 +523,9 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun openNetdiskLogin(kind: LinkKind, returnLink: InboxLink? = null) {
         val url = DriveManager.loginUrlFor(kind)
+        val hint = if (kind == LinkKind.BAIDU) "用百度账号的短信验证码或密码登录，完成后点右上角「完成登录」" else "登录后点右上角「完成登录」"
         _state.update {
-            it.copy(webViewOverlay = WebViewOverlayState(url, "登录", kind, forLogin = true, message = "登录后点右上角完成"))
+            it.copy(webViewOverlay = WebViewOverlayState(url, if (kind == LinkKind.BAIDU) "百度账号登录" else "登录", kind, forLogin = true, message = hint))
         }
     }
 
@@ -567,6 +568,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         val ov = _state.value.webViewOverlay ?: return
         val cs = CookieVault.load(app, DriveManager.vaultKey(ov.kind))
         CookieVault.syncFromWebView(ov.url, cs)
+        if (ov.kind == LinkKind.BAIDU) {
+            CookieVault.syncFromWebView("https://pan.baidu.com/", cs)
+            CookieVault.syncFromWebView("https://passport.baidu.com/", cs)
+        }
         CookieVault.save(app, DriveManager.vaultKey(ov.kind), cs)
         _state.update { it.copy(webViewOverlay = null, message = "已保存登录") }
         val cur = _state.value.driveBrowser
