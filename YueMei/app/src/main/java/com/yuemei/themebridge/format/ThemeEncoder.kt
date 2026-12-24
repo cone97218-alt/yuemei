@@ -341,7 +341,8 @@ object ThemeEncoder {
             val textHex = hexOrNull(mode.textColor) ?: fallbackText
             o.put("textColor$prefix", textHex)
             if (validImg) {
-                val name = "bg_${prefix.ifEmpty { "light" }}${extOf(mode.bgImage)}"
+                // 文件名带时间戳：MD3 导入时会按文件名落到 bg 目录，同名会复用旧图导致换了主题背景不更新
+                val name = "reader_bg_${if (prefix.isEmpty()) "day" else "night"}_${System.currentTimeMillis()}${extOf(mode.bgImage)}"
                 entries[name] = img!!
                 o.put("bgType$prefix", 2)
                 o.put("bgStr$prefix", name)

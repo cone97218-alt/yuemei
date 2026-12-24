@@ -799,8 +799,15 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** 通过 legado://import/readConfig 把阅读样式（含背景图、字体）直接送进 MD3 的阅读主题列表。 */
     fun importReadStyleToMd3(theme: UnifiedTheme) {
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) {
-                Md3Handoff.importReadStyle(app, theme, repo.store.assetSource(theme.id))
+            _state.update { it.copy(busy = "正在生成阅读样式…") }
+            val r = try {
+                val zip = withContext(Dispatchers.IO) { repo.buildMd3ReadStyleZip(theme) }
+                _state.update { it.copy(busy = null) }
+                if (zip == null) Md3Handoff.Result.Failed("这个主题没有阅读样式")
+                else Md3Handoff.importReadStyleZip(app, zip)
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = null) }
+                Md3Handoff.Result.Failed("生成阅读样式失败：" + (e.message ?: "未知错误"))
             }
             when (r) {
                 is Md3Handoff.Result.Ok -> toast("已发送到 MD3，导入后到阅读页 →「主题」列表里就能看到")

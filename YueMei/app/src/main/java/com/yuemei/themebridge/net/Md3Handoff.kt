@@ -28,12 +28,17 @@ object Md3Handoff {
     }
 
     /** MD3 的包名（HapeLee/legado-with-MD3，applicationId = io.legato.kazusa）。 */
-    private val MD3_PACKAGES = listOf("io.legato.kazusa", "io.legato.kazusa.debug")
+    private val MD3_PACKAGES = listOf("io.legato.kazusa", "io.legato.kazusa.debug", "io.legado.app")
 
     /** 一键导入「阅读样式」到 MD3（readConfig.json + 背景图 + 字体 zip）。 */
     fun importReadStyle(context: Context, theme: UnifiedTheme, assets: AssetSource): Result {
         val zip = ThemeEncoder.md3ReadStyleZip(theme, assets)
             ?: return Result.Failed("这个主题没有阅读样式")
+        return importReadStyleZip(context, zip)
+    }
+
+    /** 用已经生成好的 readConfig zip 一键导入（主题详情走 Orange 引擎时直接传引擎产物）。 */
+    fun importReadStyleZip(context: Context, zip: ByteArray): Result {
         val session = LocalShareServer.serve(
             listOf(LocalShareServer.Entry("readstyle.zip", zip, "application/zip"))
         )
@@ -42,10 +47,27 @@ object Md3Handoff {
 
     /** 尝试打开 MD3（没装则返回 false）。 */
     fun openMd3(context: Context): Boolean {
+        val pm = context.packageManager
         for (pkg in MD3_PACKAGES) {
-            val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
+            val intent = runCatching { pm.getLaunchIntentForPackage(pkg) }.getOrNull() ?: continue
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { context.startActivity(intent) }.isSuccess) return true
+        }
+        // 包名对不上时（不同构建/渠道），用 legado:// 协议反查能接收导入的 App 再打开它
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("legado://import/readConfig")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val resolved = runCatching {
+            pm.queryIntentActivities(probe, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        }.getOrNull().orEmpty()
+        for (info in resolved) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (pkg == context.packageName) continue
+            val launch = runCatching { pm.getLaunchIntentForPackage(pkg) }.getOrNull()
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (runCatching { context.startActivity(launch) }.isSuccess) return true
+            }
+            val direct = Intent().setClassName(pkg, info.activityInfo.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(direct) }.isSuccess) return true
         }
         return false
     }

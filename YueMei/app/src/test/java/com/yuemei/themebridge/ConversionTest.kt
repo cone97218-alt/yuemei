@@ -151,7 +151,7 @@ class ConversionTest {
         val readCfg = parseJson(styleEntries.getValue("readConfig.json")) as JSONObject
         // 源主题带背景图：阅读样式以图片为底（bgType=2），文字颜色仍需映射
         assertEquals(2, readCfg.getInt("bgType"))
-        assertTrue(readCfg.getString("bgStr").startsWith("bg_light"))
+        assertTrue(readCfg.getString("bgStr").let { it.startsWith("reader_bg_day") || it.startsWith("bg_light") })
         assertTrue(styleEntries.containsKey(readCfg.getString("bgStr")))
         assertEquals("#FF2F3A2E", readCfg.getString("textColor"))
         assertEquals("#FFD97757", readCfg.getString("textAccentColor"))
@@ -384,7 +384,7 @@ class ConversionTest {
         val rc = parseJson(entries.getValue("readConfig.json")) as JSONObject
         assertEquals(2, rc.getInt("bgType"))
         assertEquals(22, rc.getInt("textSize"))
-        assertTrue(entries.keys.any { it.startsWith("bg_light") })
+        assertTrue(entries.keys.any { it.startsWith("reader_bg_day") || it.startsWith("bg_light") })
     }
 
     // ------------------------------------------------------------------ ARC JSON / 其他
@@ -1036,7 +1036,7 @@ class ConversionTest {
         val rc = parseJson(styleZip.getValue("readConfig.json")) as JSONObject
         // 阅读样式带背景图：bgType=2，bgStr 指向包内图片；正文文字色仍是原样
         assertEquals(2, rc.getInt("bgType"))
-        assertTrue(rc.getString("bgStr").startsWith("bg_light"))
+        assertTrue(rc.getString("bgStr").let { it.startsWith("reader_bg_day") || it.startsWith("bg_light") })
         assertTrue(styleZip.containsKey(rc.getString("bgStr")))
         assertEquals("#FF33302C", rc.getString("textColor"))
         assertEquals(18, rc.getInt("textSize"))

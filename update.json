@@ -1,14 +1,14 @@
 {
-  "versionCode": 17,
-  "versionName": "1.11.0",
+  "versionCode": 18,
+  "versionName": "1.11.1",
   "publishedAt": "2026-12-24",
-  "notes": "删除「工具」页（高亮规则转换导出）及底部导航栏，App 只保留主题库与详情页；主题库右上角「+」进入导入页，长按卡片多选。",
-  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.11.0.apk",
+  "notes": "【修复一键导入 MD3 阅读样式丢背景图】一键导入改为直接使用 Orange 转换引擎生成的「MD3 排版.zip」（与转换产物完全一致，含背景图、字体与高亮规则）；背景图文件名改为带时间戳的唯一名（reader_bg_day_xxx.png），避免 MD3 按文件名缓存到 bg 目录时复用旧图/漏拷导致背景不显示。MD3 来源主题回退编码器同样使用唯一文件名。\n【修复「打开 MD3」打不开】Android 11+ 需要 <queries> 声明才能看到其他 App：已声明 MD3 包名（io.legato.kazusa / .debug / io.legado.app）与 legado:// 协议，包名不同时还能通过协议反查已安装的 MD3 再打开。",
+  "apkUrl": "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.11.1.apk",
   "apkUrls": [
-    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.11.0.apk",
-    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.11.0.apk",
-    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.11.0.apk",
-    "https://github.com/cone97218-alt/yuemei/releases/download/v1.11.0/yuemei-1.11.0.apk"
+    "https://api.github.com/repos/cone97218-alt/yuemei/contents/dist/yuemei-1.11.1.apk",
+    "https://cdn.jsdelivr.net/gh/cone97218-alt/yuemei@main/dist/yuemei-1.11.1.apk",
+    "https://raw.githubusercontent.com/cone97218-alt/yuemei/main/dist/yuemei-1.11.1.apk",
+    "https://github.com/cone97218-alt/yuemei/releases/download/v1.11.1/yuemei-1.11.1.apk"
   ],
   "pageUrl": "https://github.com/cone97218-alt/yuemei"
 }

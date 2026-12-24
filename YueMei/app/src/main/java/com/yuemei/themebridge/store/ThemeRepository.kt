@@ -129,6 +129,23 @@ class ThemeRepository(private val context: Context) {
         return JsThemeEngine.convert(context, theme.source, target, inputs, options, outDir)
     }
 
+    /**
+     * 生成 MD3「阅读样式」zip（readConfig.json + 背景图 + 字体）。
+     * 非 MD3 来源优先用内置 Orange 转换引擎生成，和转换结果里的「MD3 排版.zip」完全一致（含背景图与高亮规则）；
+     * MD3 来源或引擎失败时回退到内置编码器。
+     */
+    suspend fun buildMd3ReadStyleZip(theme: UnifiedTheme): ByteArray? {
+        if (theme.source != AppKind.MD3) {
+            val fromEngine = runCatching {
+                val outcome = convertHighFidelity(theme, AppKind.MD3, JsThemeEngine.Options())
+                val layout = outcome.files.firstOrNull { it.name.contains("排版") || it.label.contains("排版") }
+                layout?.let { File(it.path).readBytes() }
+            }.getOrNull()
+            if (fromEngine != null && fromEngine.isNotEmpty()) return fromEngine
+        }
+        return ThemeEncoder.md3ReadStyleZip(theme, store.assetSource(theme.id))
+    }
+
     /** 转换前检查输入，返回 JSON 摘要。 */
     suspend fun inspectHighFidelity(theme: UnifiedTheme, options: JsThemeEngine.Options = JsThemeEngine.Options()): String {
         val inputs = highFidelityInputs(theme)
